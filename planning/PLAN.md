@@ -354,8 +354,10 @@ re-checks the PSP and moves it to `confirmed` (with receipt) once settled.
 9. **402 challenge binding** (R0-07): the challenge is not signed. The buyer pays it only if `price`,
    `currency` and `pay_to.account_id` equal the registry-served manifest's `access` and `payment`
    terms for that vendor; otherwise it skips the vendor and reports why.
-10. **Callbacks** (R0-10, R0-11): `OrderCallback` carries `event_id` and `sequence` (starting at 1,
-    +1 per status change of the order); receivers apply only callbacks with a greater sequence than
+10. **Callbacks** (R0-10, R0-11): `OrderCallback` carries `event_id` and `sequence`. The status set at
+    checkout has sequence 1 (`Order.status_sequence`), every later change +1, so the first callback has
+    sequence 2; a polled `Order` and callbacks compare on the same counter. Receivers apply only callbacks
+    with a greater sequence than
     the last applied and a valid vendor signature. Vendors refuse `callback_url`s that are not
     http(s), contain credentials, or point to loopback/private/link-local addresses unless
     explicitly configured to allow them (the dev stack allows localhost); they never follow
