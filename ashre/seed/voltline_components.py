@@ -17,7 +17,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from ..protocol.models import ProductInput
-from .models import SeedCatalog, ShippingPolicy, VendorProfile, VolumeTier
+from .models import PolicyOverrides, SeedCatalog, ShippingPolicy, VendorProfile, VolumeTier
 
 VENDOR_ID = "voltline-components"
 CURRENCY = "EUR"
@@ -995,9 +995,10 @@ PROFILE = VendorProfile(
     account_id="acct_voltline",
     contact_email="ops@voltline-components.example",
     homepage="https://voltline-components.example",
+    payment_methods=["card", "bank_transfer"],
     shipping=ShippingPolicy(flat="4.90", free_over="50.00"),
     volume_discounts=[VolumeTier(min_quantity=10, percent=5), VolumeTier(min_quantity=100, percent=12)],
-    policies={"returns": "14-day returns on unopened items."},
+    policies=PolicyOverrides(returns="14-day returns on unopened items."),
 )
 
 

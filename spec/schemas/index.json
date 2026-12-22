@@ -137,6 +137,14 @@
       ]
     },
     {
+      "name": "EventType",
+      "file": "EventType.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/EventType.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
+    },
+    {
       "name": "GetProductParams",
       "file": "GetProductParams.schema.json",
       "$id": "https://ashre.dev/schemas/0.2.0/GetProductParams.schema.json",
@@ -206,6 +214,14 @@
       ]
     },
     {
+      "name": "OrderStatus",
+      "file": "OrderStatus.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/OrderStatus.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
+    },
+    {
       "name": "OrderStatusParams",
       "file": "OrderStatusParams.schema.json",
       "$id": "https://ashre.dev/schemas/0.2.0/OrderStatusParams.schema.json",
@@ -252,6 +268,14 @@
       "used_by": [
         "PSP: create payment intent (body)"
       ]
+    },
+    {
+      "name": "PaymentIntentStatus",
+      "file": "PaymentIntentStatus.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PaymentIntentStatus.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
     },
     {
       "name": "PaymentTerms",
@@ -301,6 +325,14 @@
       ]
     },
     {
+      "name": "ProductStatus",
+      "file": "ProductStatus.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ProductStatus.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
+    },
+    {
       "name": "ProductSummary",
       "file": "ProductSummary.schema.json",
       "$id": "https://ashre.dev/schemas/0.2.0/ProductSummary.schema.json",
@@ -317,6 +349,14 @@
       "used_by": [
         "tools/call create_quote (structuredContent)"
       ]
+    },
+    {
+      "name": "QuoteIssueReason",
+      "file": "QuoteIssueReason.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/QuoteIssueReason.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
     },
     {
       "name": "QuoteItem",
@@ -338,6 +378,14 @@
       "name": "QuoteLineIssue",
       "file": "QuoteLineIssue.schema.json",
       "$id": "https://ashre.dev/schemas/0.2.0/QuoteLineIssue.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "QuoteRejection",
+      "file": "QuoteRejection.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/QuoteRejection.schema.json",
       "kind": "output",
       "signed": false,
       "used_by": []
@@ -375,6 +423,14 @@
       "file": "ReservationLine.schema.json",
       "$id": "https://ashre.dev/schemas/0.2.0/ReservationLine.schema.json",
       "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "ReservationStatus",
+      "file": "ReservationStatus.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ReservationStatus.schema.json",
+      "kind": "enum",
       "signed": false,
       "used_by": []
     },
@@ -455,6 +511,14 @@
         "POST /v2/vendors/{id}/verify",
         "POST /v2/vendors/{id}/refresh"
       ]
+    },
+    {
+      "name": "VendorStatus",
+      "file": "VendorStatus.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/VendorStatus.schema.json",
+      "kind": "enum",
+      "signed": false,
+      "used_by": []
     }
   ],
   "tools": {
@@ -515,7 +579,7 @@
     "order_status": {
       "params": "OrderStatusParams",
       "result": "Order",
-      "gated": true,
+      "gated": false,
       "read_only": true
     }
   }

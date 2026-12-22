@@ -44,6 +44,31 @@ def test_available_vendors_lists_both_reference_vendors():
     assert set(VENDORS) <= set(available_vendors())
 
 
+def test_load_catalog_returns_an_independent_copy_each_time():
+    first = load_catalog("kestrel-outdoor")
+    first.products.clear()
+    first.profile.categories.append("mutated")
+    second = load_catalog("kestrel-outdoor")
+    assert len(second.products) > 100
+    assert "mutated" not in second.profile.categories
+
+
+def test_load_catalog_unknown_vendor_raises_key_error():
+    with pytest.raises(KeyError):
+        load_catalog("no-such-vendor")
+
+
+@pytest.mark.parametrize("vendor_id,methods", [("kestrel-outdoor", ["card", "upi", "bank_transfer"]),
+                                               ("voltline-components", ["card", "bank_transfer"])])
+def test_profiles_declare_payment_methods_and_typed_policy_overrides(vendor_id, methods):
+    profile = _catalog(vendor_id).profile
+    assert profile.payment_methods == methods
+    assert profile.policies.returns
+    assert set(profile.policies.as_dict()) == {"returns"}, "seeds keep protocol default TTLs"
+    for country in profile.shipping.per_country:
+        assert country in profile.ships_to
+
+
 def test_kestrel_json_validates_as_seed_catalog_without_the_loader():
     raw = json.loads((DATA_DIR / "kestrel-outdoor.json").read_text(encoding="utf-8"))
     catalog = SeedCatalog.model_validate(raw)

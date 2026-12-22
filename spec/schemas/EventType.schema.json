@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/EventType.schema.json",
+  "enum": [
+    "product.added",
+    "product.updated",
+    "product.price_changed",
+    "product.deprecated",
+    "product.discontinued",
+    "product.reactivated"
+  ],
+  "title": "EventType",
+  "type": "string",
+  "x-ashre-kind": "enum",
+  "x-ashre-signed": false
+}

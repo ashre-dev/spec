@@ -38,6 +38,11 @@
     "account_id": "acct_kestrel",
     "contact_email": "ops@kestrel-outdoor.example",
     "homepage": "https://kestrel-outdoor.example",
+    "payment_methods": [
+      "card",
+      "upi",
+      "bank_transfer"
+    ],
     "shipping": {
       "flat": "6.90",
       "free_over": "150.00",

@@ -4,6 +4,7 @@
   "$defs": {
     "Jwk": {
       "additionalProperties": true,
+      "description": "Public Ed25519 key. Private material (``d``) is refused; ``kid`` must match ``x``.",
       "properties": {
         "kty": {
           "const": "OKP",

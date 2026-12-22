@@ -8,10 +8,17 @@
       "minLength": 1,
       "title": "Order Id",
       "type": "string"
+    },
+    "order_token": {
+      "maxLength": 128,
+      "minLength": 16,
+      "title": "Order Token",
+      "type": "string"
     }
   },
   "required": [
-    "order_id"
+    "order_id",
+    "order_token"
   ],
   "title": "OrderStatusParams",
   "type": "object",

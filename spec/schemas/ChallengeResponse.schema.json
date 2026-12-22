@@ -29,8 +29,14 @@
     }
   },
   "additionalProperties": true,
-  "description": "Signed by the vendor key to prove key possession during registry verification.",
+  "description": "Signed by the vendor key to prove key possession during registry verification.\n\n``mcp_endpoint`` comes from the vendor's **own configuration**, never from the request: a\nregistry rejects responses whose endpoint differs from the one being verified, which defeats an\nattacker who relays the challenge to the genuine vendor (R0-01).",
   "properties": {
+    "object": {
+      "const": "challenge_response",
+      "default": "challenge_response",
+      "title": "Object",
+      "type": "string"
+    },
     "vendor_id": {
       "title": "Vendor Id",
       "type": "string"
@@ -44,6 +50,22 @@
       "default": "ashre-registry-verification",
       "title": "Purpose",
       "type": "string"
+    },
+    "mcp_endpoint": {
+      "title": "Mcp Endpoint",
+      "type": "string"
+    },
+    "audience": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audience"
     },
     "signed_at": {
       "title": "Signed At",
@@ -64,6 +86,7 @@
   "required": [
     "vendor_id",
     "nonce",
+    "mcp_endpoint",
     "signed_at"
   ],
   "title": "ChallengeResponse",

@@ -13,6 +13,7 @@
     },
     "QuoteLine": {
       "additionalProperties": true,
+      "description": "One quoted line. Invariants: ``line_total = quantity × unit_price``; ``line_discount`` is the\nvolume discount on this line (half-up to cents).",
       "properties": {
         "sku": {
           "title": "Sku",
@@ -34,12 +35,41 @@
           "title": "Line Total",
           "type": "string"
         },
+        "line_discount": {
+          "default": "0.00",
+          "title": "Line Discount",
+          "type": "string"
+        },
         "product_version": {
           "title": "Product Version",
           "type": "integer"
         },
         "status": {
           "$ref": "#/$defs/ProductStatus"
+        },
+        "replaced_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced By"
+        },
+        "sunset_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sunset At"
         },
         "notice": {
           "anyOf": [
@@ -150,6 +180,12 @@
   "additionalProperties": true,
   "description": "Signed proof of a paid order.",
   "properties": {
+    "object": {
+      "const": "receipt",
+      "default": "receipt",
+      "title": "Object",
+      "type": "string"
+    },
     "receipt_id": {
       "title": "Receipt Id",
       "type": "string"

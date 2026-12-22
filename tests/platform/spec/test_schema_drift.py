@@ -38,7 +38,8 @@ def test_every_wire_model_and_tool_is_exported():
     names = {s["name"] for s in index["schemas"]}
     required = {"VendorManifest", "Product", "ProductInput", "CatalogEvent", "ChangeFeed", "Quote", "Receipt",
                 "Order", "OrderCallback", "ChallengeRequest", "ChallengeResponse", "VendorRecord", "DiscoverResult",
-                "KeySet", "HealthReport", "PaymentIntent", "PaymentIntentCreate", "PaymentChallenge"}
+                "KeySet", "HealthReport", "PaymentIntent", "PaymentIntentCreate", "PaymentChallenge",
+                "QuoteRejection", "QuoteLineIssue", "QuoteIssueReason", "ProductStatus", "EventType", "OrderStatus"}
     assert required <= names
     from ashre.protocol.tools import TOOLS
 
@@ -48,6 +49,10 @@ def test_every_wire_model_and_tool_is_exported():
         assert index["tools"][tool.name]["gated"] is tool.gated
     assert {s["name"] for s in index["schemas"] if s["signed"]} == {"Quote", "Receipt", "OrderCallback",
                                                                      "ChallengeResponse"}
+    enum = json.loads(files["QuoteIssueReason.schema.json"])
+    assert enum["x-ashre-kind"] == "enum"
+    assert set(enum["enum"]) == {"not_found", "not_purchasable", "insufficient_stock", "ships_to_unsupported",
+                                 "quantity_limit"}
 
 
 @pytest.mark.parametrize("fname", sorted(exporter.build_files()))
@@ -68,7 +73,7 @@ def test_input_schemas_reject_unknown_fields_and_outputs_allow_them():
     quote = json.loads(files["Quote.schema.json"])
     assert search["additionalProperties"] is False and search["x-ashre-kind"] == "input"
     assert quote.get("additionalProperties", True) is not False and quote["x-ashre-kind"] == "output"
-    # A real signed quote validates against its exported schema.
+    # A real quote validates against its exported schema.
     jsonschema.validate(m.Quote(
         quote_id="qt_" + "0" * 24, vendor_id="kestrel-outdoor", catalog_version=1, currency="EUR", ships_to="FI",
         lines=[], subtotal="0.00", discount="0.00", shipping="0.00", total="0.00", created_at="2027-01-15T10:00:00Z",

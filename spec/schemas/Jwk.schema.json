@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ashre.dev/schemas/0.2.0/Jwk.schema.json",
   "additionalProperties": true,
+  "description": "Public Ed25519 key. Private material (``d``) is refused; ``kid`` must match ``x``.",
   "properties": {
     "kty": {
       "const": "OKP",

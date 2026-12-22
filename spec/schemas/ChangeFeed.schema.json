@@ -72,6 +72,7 @@
     }
   },
   "additionalProperties": true,
+  "description": "Events with ``version > from_version`` in ascending order (see PLAN §4.8 for exact rules).",
   "properties": {
     "from_version": {
       "title": "From Version",
@@ -83,6 +84,11 @@
     },
     "current_version": {
       "title": "Current Version",
+      "type": "integer"
+    },
+    "oldest_retained_version": {
+      "default": 0,
+      "title": "Oldest Retained Version",
       "type": "integer"
     },
     "events": {
