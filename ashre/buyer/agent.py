@@ -368,12 +368,27 @@ def _jsonable(value: Any) -> Any:
     return json.loads(canonical_json(value))
 
 
+_SECRET_KEYS = frozenset({"access_token", "order_token", "payment_reference"})
+
+
 def _mask_refs(obj: Any) -> Any:
-    """Mask ``payment_reference`` values in wire payloads (console-ux §12.1)."""
+    """Mask bearer tokens and payment references anywhere in a wire payload (console-ux §12.1).
+
+    ``McpClient`` redacts tokens in ``structuredContent`` but not in the ``content[].text`` copy of
+    the same JSON, so embedded JSON strings are parsed and scrubbed too.
+    """
     if isinstance(obj, dict):
-        return {k: (hint(v) if k == "payment_reference" and isinstance(v, str) else _mask_refs(v)) for k, v in obj.items()}
+        return {k: (hint(v) if k in _SECRET_KEYS and isinstance(v, str) and "…" not in v else _mask_refs(v))
+                for k, v in obj.items()}
     if isinstance(obj, list):
         return [_mask_refs(v) for v in obj]
+    if isinstance(obj, str) and obj[:1] in ("{", "[") and any(k in obj for k in _SECRET_KEYS):
+        import json
+
+        try:
+            return json.dumps(_mask_refs(json.loads(obj)), ensure_ascii=False)
+        except ValueError:
+            return obj
     return obj
 
 
@@ -741,6 +756,9 @@ class BuyerAgent:
                 await task
             except (asyncio.CancelledError, Exception):
                 pass
+        for s in self._sessions.values():
+            if not s.terminal:  # cancelled before its task ever ran
+                self._fail(s, _Failure("shutdown", "The buyer agent shut down before the session finished."))
 
     # ================================================================= session plumbing
 
