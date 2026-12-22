@@ -11,6 +11,7 @@ from ashre.buyer.wallet import (
     BudgetExceeded,
     BuyerWallet,
     PaymentFailed,
+    PaymentProcessorError,
     QueryBudget,
     QuoteExpired,
     WalletError,
@@ -201,6 +202,37 @@ async def test_bank_transfer_order_is_processing_and_counted(wallet, clock):
     assert intent.status == m.PaymentIntentStatus.PROCESSING
     assert wallet.ledger.total("order") == Decimal("193.90")
     assert wallet.ledger.by_vendor() == {"kestrel-outdoor": Decimal("193.90")}
+
+
+async def test_processor_errors_become_wallet_errors(wallet, ledger, clock):
+    """M1.1 point 8: idempotency keys are per payer; reuse with different params → idempotency_conflict."""
+    quote = signed_quote(clock)
+    approval = Approval.grant(quote, clock=clock)
+    paid = await wallet.pay_order(quote, approval)
+    ledger.refund(paid.id)
+    wallet.mark_refunded(paid.id)
+    with pytest.raises(PaymentProcessorError) as exc:  # same key "order-<quote_id>", different method
+        await wallet.pay_order(quote, approval, method="bank_transfer")
+    assert exc.value.code == "idempotency_conflict" and isinstance(exc.value, WalletError)
+
+    class DownWallet:
+        async def pay(self, **kwargs):
+            from ashre.protocol.errors import AshreError, ErrorCode
+            raise AshreError(ErrorCode.UNAVAILABLE, "psp down")
+
+    w = BuyerWallet(DownWallet(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock)
+    with pytest.raises(PaymentProcessorError) as exc:
+        await w.pay_access(challenge())
+    assert exc.value.code == "unavailable" and w.remaining == Decimal("0.50")
+
+
+async def test_other_payers_reuse_of_the_same_key_is_independent(ledger, clock):
+    quote = signed_quote(clock)
+    a = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-a", clock=clock)
+    b = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-b", clock=clock)
+    pa = await a.pay_order(quote, Approval.grant(quote, clock=clock))
+    pb = await b.pay_order(quote, Approval.grant(quote, clock=clock))
+    assert pa.id != pb.id
 
 
 def test_query_budget_validates_money():

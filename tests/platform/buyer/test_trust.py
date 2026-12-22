@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from ashre.buyer.trust import RegistryUnavailable, TrustStore, UntrustedVendor
+from ashre.protocol import models as m
 from ashre.protocol.crypto import KeyPair
 from ashre.testing import routed_client, test_keypair
 
@@ -154,3 +155,43 @@ async def test_verifies_receipts_and_callbacks_too(trust, kestrel):
     assert (await trust.verify(cb, "kestrel-outdoor")).ok
     cb["status"] = "delivered"
     assert not (await trust.verify(cb, "kestrel-outdoor")).ok
+
+
+# ----------------------------------------------------------------------------- M1.1: verify raw, then parse
+
+
+async def test_verify_quote_verifies_the_raw_dict_then_parses(trust):
+    """M1.1 point 1: verify the raw wire dict; a re-dumped model is not what the vendor signed."""
+    body = {k: v for k, v in quote_for().items() if k not in ("signature", "buyer_ref")}
+    raw = test_keypair("kestrel-outdoor").sign(body)  # the vendor omitted optional fields
+    checked = await trust.verify_quote(raw, "kestrel-outdoor")
+    assert checked.ok and isinstance(checked.value, m.Quote) and checked.value.total == "193.90"
+    redumped = m.Quote.model_validate(raw).model_dump(mode="json")  # adds object/buyer_ref defaults
+    assert redumped != raw
+    assert not (await trust.verify(redumped, "kestrel-outdoor")).ok
+
+
+async def test_verify_as_refuses_type_confusion_and_reports_untrusted(trust, kestrel):
+    cb = kestrel.signed_callback("ord_1", "shipped")
+    as_quote = await trust.verify_quote(cb, "kestrel-outdoor")  # a genuine signature, but not a quote
+    assert not as_quote.ok and as_quote.result.code == "malformed" and as_quote.value is None
+    assert (await trust.verify_callback(cb, "kestrel-outdoor")).ok
+    tampered = dict(quote_for(), total="1.00")
+    bad = await trust.verify_quote(tampered, "kestrel-outdoor")
+    assert not bad.ok and bad.result.code == "bad_signature" and bad.value is None
+    unknown = await trust.verify_receipt(quote_for("nobody-shop"), "nobody-shop")
+    assert unknown.result.code == "untrusted_vendor"
+
+
+async def test_manifest_for_returns_registry_served_terms(trust, kestrel, registry):
+    manifest = await trust.manifest_for("kestrel-outdoor")
+    assert manifest.payment.account_id == kestrel.account_id and manifest.access.price == "0.05"
+    registry.records["kestrel-outdoor"] = registry.records["kestrel-outdoor"].model_copy(update={"verified": False})
+    with pytest.raises(UntrustedVendor):
+        await trust.manifest_for("kestrel-outdoor")
+
+
+async def test_keys_not_owned_by_the_vendor_are_never_used_for_it(trust, registry, voltline):
+    registry.keys["kestrel-outdoor"] = [voltline.key.public_jwk()]  # misconfigured registry
+    assert await trust.keys_for("kestrel-outdoor") == []
+    assert not (await trust.verify(quote_for(), "kestrel-outdoor")).ok

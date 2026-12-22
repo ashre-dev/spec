@@ -30,11 +30,13 @@ from .intent import ShoppingIntent, intent_to_search_args, parse_intent
 from .mirror import CatalogMirror, MirrorError, SuccessorResolution, SyncResult
 from .orders import CallbackOutcome, OrderBook, OrderRecord, ReorderLine
 from .ranking import Candidate, ScoreBreakdown, ScoredCandidate, rank_candidates
-from .trust import RegistryUnavailable, TrustError, TrustStore, UntrustedVendor, VerificationResult
+from .trust import RegistryUnavailable, TrustError, TrustStore, UntrustedVendor, VerificationResult, Verified
 from .vendor_session import (
     AccessError,
     AccessOutcome,
+    ChallengeMismatch,
     PlacedOrder,
+    QuoteRejected,
     SignedQuote,
     VendorProtocolError,
     VendorSession,
@@ -48,6 +50,7 @@ from .wallet import (
     BudgetExceeded,
     BuyerWallet,
     PaymentFailed,
+    PaymentProcessorError,
     QueryBudget,
     QuoteExpired,
     SpendEntry,
@@ -62,9 +65,9 @@ __all__ = [
     "CatalogMirror", "MirrorError", "SuccessorResolution", "SyncResult",
     "CallbackOutcome", "OrderBook", "OrderRecord", "ReorderLine",
     "Candidate", "ScoreBreakdown", "ScoredCandidate", "rank_candidates",
-    "RegistryUnavailable", "TrustError", "TrustStore", "UntrustedVendor", "VerificationResult",
-    "AccessError", "AccessOutcome", "PlacedOrder", "SignedQuote", "VendorProtocolError", "VendorSession",
-    "VendorSessionError", "VendorToolError", "VendorUnavailable",
-    "Approval", "ApprovalRequired", "BudgetExceeded", "BuyerWallet", "PaymentFailed", "QueryBudget", "QuoteExpired",
-    "SpendEntry", "SpendLedger", "WalletError",
+    "RegistryUnavailable", "TrustError", "TrustStore", "UntrustedVendor", "VerificationResult", "Verified",
+    "AccessError", "AccessOutcome", "ChallengeMismatch", "PlacedOrder", "QuoteRejected", "SignedQuote",
+    "VendorProtocolError", "VendorSession", "VendorSessionError", "VendorToolError", "VendorUnavailable",
+    "Approval", "ApprovalRequired", "BudgetExceeded", "BuyerWallet", "PaymentFailed", "PaymentProcessorError",
+    "QueryBudget", "QuoteExpired", "SpendEntry", "SpendLedger", "WalletError",
 ]

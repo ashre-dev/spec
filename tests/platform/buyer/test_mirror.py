@@ -3,7 +3,7 @@
 import pytest
 
 from ashre.buyer.mirror import CatalogMirror, MirrorError
-from ashre.buyer.vendor_session import VendorSession
+from ashre.buyer.vendor_session import VendorSession, VendorToolError
 from ashre.protocol import models as m
 
 from .fakes import FakeVendor, seed_outdoor
@@ -143,12 +143,41 @@ async def test_retention_overflow_forces_resync_which_ends_in_sync(net, clock, l
 
 
 async def test_full_sync_catches_edits_made_while_paging(mirror, ks, kestrel):
+    """M1.1 point 5 (PLAN §4.8 mirror resume point): resume the feed from the FIRST page's version."""
+    first_page_version = kestrel.version
+
     def edit():
         kestrel.update_price("KST-BT-001", "99.00")  # BT-001 is on the first page, already fetched
     result = await mirror.full_sync(MutateWhilePaging(ks, edit), "kestrel-outdoor", page_limit=2)
+    assert result.from_version == first_page_version and result.to_version == first_page_version + 1
     assert result.refetched == ["KST-BT-001"]
     assert mirror.digest("kestrel-outdoor") == kestrel.digest()
     assert mirror.get("kestrel-outdoor", "KST-BT-001").price == "99.00"
+
+
+async def test_feed_follows_the_exact_m1_1_rules(ks, kestrel, net, clock, ledger, wallet):
+    feed = await ks.catalog_changes(kestrel.version)
+    assert (feed.from_version, feed.to_version, feed.events, feed.has_more) == (kestrel.version, kestrel.version, [], False)
+    assert feed.oldest_retained_version == 1
+    vendor = seed_outdoor(FakeVendor("kestrel-outdoor", clock=clock, ledger=ledger, retention=10))
+    session = await open_session(vendor, net, clock, wallet)
+    for i in range(12):
+        vendor.update_price("KST-HL-001", f"{20 + i}.00")
+    feed = await session.catalog_changes(2)
+    assert feed.resync_required and feed.oldest_retained_version == vendor.version - 9 and feed.events == []
+
+    with pytest.raises(VendorToolError) as exc:
+        await session.catalog_changes(vendor.version + 1)
+    assert exc.value.code == "invalid_request"
+
+
+async def test_vendor_catalog_going_backwards_forces_a_resync(mirror, ks, kestrel):
+    """since_version > current_version → invalid_request (PLAN §4.8) → the mirror rebuilds."""
+    await mirror.full_sync(ks, "kestrel-outdoor")
+    mirror._db.execute("UPDATE mirror_meta SET catalog_version = 999")  # e.g. vendor restored from a backup
+    result = await mirror.delta_sync(ks, "kestrel-outdoor")
+    assert result.mode == "resync" and result.from_version == 999 and result.to_version == kestrel.version
+    assert mirror.digest("kestrel-outdoor") == kestrel.digest()
 
 
 async def test_delta_sync_on_a_never_synced_vendor_does_a_full_sync(mirror, ks, kestrel):

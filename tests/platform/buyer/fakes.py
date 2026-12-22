@@ -75,6 +75,8 @@ class FakeVendor:
         self.orders: dict[str, dict[str, Any]] = {}
         self.idempotency: dict[str, str] = {}
         self.calls: Counter[str] = Counter()
+        self.callback_sequences: dict[str, int] = {}
+        self.quote_ttl = 900
         self.reject_tokens = False
         """Simulate a broken vendor: every token is refused with 402 even right after redeem."""
         self.app = self._build_app()
@@ -301,46 +303,60 @@ class FakeVendor:
 
         @counted("catalog_changes")
         async def catalog_changes(params, ctx):
-            since = params.since_version
-            oldest = vendor.events[0]["version"] if vendor.events else vendor.version + 1
-            if since < vendor.version and since < oldest - 1:
-                return m.ChangeFeed(from_version=since, to_version=since, current_version=vendor.version, events=[],
-                                    has_more=False, resync_required=True)
+            """Exact feed rules of PLAN §4.8 (M1.1)."""
+            since, current = params.since_version, vendor.version
+            if since > current:
+                raise AshreError(ErrorCode.INVALID_REQUEST, f"since_version {since} > current_version {current}")
+            oldest = vendor.events[0]["version"] if vendor.events else current + 1
+            if since < current and since + 1 < oldest:
+                return m.ChangeFeed(from_version=since, to_version=since, current_version=current,
+                                    oldest_retained_version=oldest, events=[], has_more=False, resync_required=True)
             pending = [e for e in vendor.events if e["version"] > since]
             page = pending[: params.limit]
-            to = page[-1]["version"] if page else max(since, vendor.version)
-            return m.ChangeFeed(from_version=since, to_version=to, current_version=vendor.version,
+            return m.ChangeFeed(from_version=since, to_version=page[-1]["version"] if page else since,
+                                current_version=current, oldest_retained_version=oldest,
                                 events=[m.CatalogEvent.model_validate(e) for e in page],
                                 has_more=len(pending) > len(page))
 
+        def alternatives_for(p: dict[str, Any]) -> list[str]:
+            return sorted(s for s, o in vendor.products.items()
+                          if o["category"] == p["category"] and o["status"] == "active" and s != p["sku"])[:3]
+
         @counted("create_quote")
         async def create_quote(params: m.CreateQuoteParams, ctx):
-            issues, lines = [], []
+            issues: list[m.QuoteLineIssue] = []
+            lines: list[m.QuoteLine] = []
             for item in params.items:
                 p = vendor.products.get(item.sku)
                 if p is None:
-                    issues.append({"sku": item.sku, "reason": "not_found", "message": "unknown SKU"})
+                    issues.append(m.QuoteLineIssue(sku=item.sku, reason="not_found", message="unknown SKU"))
                 elif p["status"] == "discontinued":
-                    issues.append({"sku": item.sku, "reason": "not_purchasable", "message": "discontinued",
-                                   "replaced_by": p["replaced_by"]})
+                    issues.append(m.QuoteLineIssue(sku=item.sku, reason="not_purchasable", message="discontinued",
+                                                   replaced_by=p["replaced_by"], alternatives=alternatives_for(p)))
                 elif params.ships_to not in p["ships_to"]:
-                    issues.append({"sku": item.sku, "reason": "ships_to_unsupported", "message": params.ships_to})
+                    issues.append(m.QuoteLineIssue(sku=item.sku, reason="ships_to_unsupported", message=params.ships_to))
                 elif p["available"] < item.quantity:
-                    issues.append({"sku": item.sku, "reason": "insufficient_stock", "message": f"{p['available']} left"})
+                    issues.append(m.QuoteLineIssue(sku=item.sku, reason="insufficient_stock",
+                                                   message=f"{p['available']} left", available=p["available"],
+                                                   alternatives=alternatives_for(p)))
                 else:
                     unit = money.parse_amount(p["price"])
                     lines.append(m.QuoteLine(sku=p["sku"], name=p["name"], quantity=item.quantity, unit_price=p["price"],
                                              line_total=money.format_amount(unit * item.quantity),
-                                             product_version=p["version"], status=p["status"]))
+                                             product_version=p["version"], status=p["status"],
+                                             replaced_by=p["replaced_by"], sunset_at=p["sunset_at"],
+                                             notice=f"deprecated; successor {p['replaced_by']}"
+                                             if p["status"] == "deprecated" else None))
             if issues:
-                raise AshreError(ErrorCode.QUOTE_REJECTED, "some lines cannot be quoted", {"lines": issues})
+                raise AshreError(ErrorCode.QUOTE_REJECTED, "some lines cannot be quoted",
+                                 m.QuoteRejection(lines=issues).model_dump(mode="json"))
             subtotal = sum((money.parse_amount(line.line_total) for line in lines), money.ZERO)
             total = subtotal + money.parse_amount(vendor.shipping)
             quote = m.Quote(
                 quote_id=new_id("qt"), vendor_id=vendor.vendor_id, catalog_version=vendor.version, currency="EUR",
                 ships_to=params.ships_to, lines=lines, subtotal=money.format_amount(subtotal), discount="0.00",
                 shipping=vendor.shipping, total=money.format_amount(total), created_at=utc_iso(vendor.clock.now()),
-                expires_at=plus_seconds_iso(vendor.clock, 900),
+                expires_at=plus_seconds_iso(vendor.clock, vendor.quote_ttl),
                 pay_to=m.PayTo(provider="ashre-pay-sim", account_id=vendor.account_id), buyer_ref=params.buyer_ref,
             )
             signed = vendor.key.sign(quote.model_dump(mode="json"))
@@ -352,8 +368,14 @@ class FakeVendor:
             q = vendor.quotes.get(params.quote_id)
             if q is None:
                 raise AshreError(ErrorCode.QUOTE_NOT_FOUND, "unknown quote")
+            for r in vendor.reservations.values():  # one held reservation per quote (§4.13.7)
+                if r["quote_id"] == q["quote_id"] and r["status"] == "held" and not is_past(r["expires_at"], vendor.clock):
+                    return r
             if is_past(q["expires_at"], vendor.clock):
                 raise AshreError(ErrorCode.QUOTE_EXPIRED, "quote expired")
+            for line in q["lines"]:
+                if vendor.products[line["sku"]]["status"] == "discontinued":
+                    raise AshreError(ErrorCode.NOT_PURCHASABLE, f"{line['sku']} is discontinued")
             rsv = m.Reservation(reservation_id=new_id("rsv"), quote_id=q["quote_id"], status=m.ReservationStatus.HELD,
                                 expires_at=plus_seconds_iso(vendor.clock, 600),
                                 lines=[m.ReservationLine(sku=line["sku"], quantity=line["quantity"]) for line in q["lines"]])
@@ -367,14 +389,30 @@ class FakeVendor:
             q = vendor.quotes.get(params.quote_id)
             if q is None:
                 raise AshreError(ErrorCode.QUOTE_NOT_FOUND, "unknown quote")
-            if is_past(q["expires_at"], vendor.clock):
-                raise AshreError(ErrorCode.QUOTE_EXPIRED, "quote expired")
+            if params.shipping.country != q["ships_to"]:
+                raise AshreError(ErrorCode.SHIPS_TO_UNSUPPORTED, "shipping country must equal the quote's ships_to")
             if params.payment_reference in vendor.redeemed:
                 raise AshreError(ErrorCode.PAYMENT_REUSED, "payment already used")
             intent = await vendor.gateway.retrieve(params.payment_reference)
             verify_intent(intent, amount=q["total"], currency=q["currency"], destination=vendor.account_id,
-                          purpose="order", vendor_id=vendor.vendor_id, quote_id=q["quote_id"])
+                          purpose="order", vendor_id=vendor.vendor_id, quote_id=q["quote_id"],
+                          payer_id=ctx.access["payer_id"], allowed_methods=["card", "upi", "bank_transfer"])
             vendor.redeemed.add(params.payment_reference)
+            rsv = vendor.reservations.get(params.reservation_id or "")
+            honoured = (rsv is not None and rsv["quote_id"] == q["quote_id"] and rsv["status"] == "held"
+                        and not is_past(rsv["expires_at"], vendor.clock))
+            if not honoured:  # reservation honour rule (§4.13.3), otherwise refund backstop (§4.13.4)
+                problem = None
+                if is_past(q["expires_at"], vendor.clock):
+                    problem = (ErrorCode.QUOTE_EXPIRED, "quote expired")
+                elif any(vendor.products[line["sku"]]["status"] == "discontinued" for line in q["lines"]):
+                    problem = (ErrorCode.NOT_PURCHASABLE, "a quoted product was discontinued")
+                if problem is not None:
+                    await vendor.gateway.refund(params.payment_reference)
+                    raise AshreError(problem[0], problem[1], {"refunded": True,
+                                                             "payment_reference": params.payment_reference})
+            if rsv is not None and honoured:
+                rsv["status"] = "consumed"
             now = utc_iso(vendor.clock.now())
             order_id = new_id("ord")
             common = dict(vendor_id=vendor.vendor_id, quote_id=q["quote_id"], payer_id=ctx.access["payer_id"],
@@ -385,7 +423,7 @@ class FakeVendor:
             signed_receipt = vendor.key.sign(receipt.model_dump(mode="json"))
             order = m.Order(order_id=order_id, status=m.OrderStatus.CONFIRMED, created_at=now, updated_at=now,
                             status_history=[m.StatusChange(status=m.OrderStatus.CONFIRMED, at=now)],
-                            **common).model_dump(mode="json")
+                            order_token=new_token("ot"), **common).model_dump(mode="json")
             order["receipt"] = signed_receipt
             vendor.orders[order_id] = order
             vendor.idempotency[params.idempotency_key] = order_id
@@ -393,8 +431,9 @@ class FakeVendor:
 
         @counted("order_status")
         async def order_status(params, ctx):
+            """Free; authorized by the order_token from checkout (§4.13.6)."""
             order = vendor.orders.get(params.order_id)
-            if order is None or order["payer_id"] != ctx.access["payer_id"]:
+            if order is None or order.get("order_token") != params.order_token:
                 raise AshreError(ErrorCode.NOT_FOUND, "unknown order")
             return order
 
@@ -403,9 +442,13 @@ class FakeVendor:
         return app
 
     def signed_callback(self, order_id: str, status: str, *, at: str | None = None,
-                        tracking_number: str | None = None) -> dict[str, Any]:
-        cb = m.OrderCallback(order_id=order_id, vendor_id=self.vendor_id, status=status,
-                             at=at or utc_iso(self.clock.now()), tracking_number=tracking_number)
+                        tracking_number: str | None = None, sequence: int | None = None) -> dict[str, Any]:
+        """A signed ``order.status_changed`` callback; ``sequence`` auto-increments per order."""
+        if sequence is None:
+            sequence = self.callback_sequences.get(order_id, 0) + 1
+        self.callback_sequences[order_id] = max(sequence, self.callback_sequences.get(order_id, 0))
+        cb = m.OrderCallback(event_id=new_id("evt"), sequence=sequence, order_id=order_id, vendor_id=self.vendor_id,
+                             status=status, at=at or utc_iso(self.clock.now()), tracking_number=tracking_number)
         return self.key.sign(cb.model_dump(mode="json"))
 
 
@@ -452,7 +495,7 @@ class FakeRegistry:
                 out.append((rec, score))
             out.sort(key=lambda t: (not t[0].verified, -t[1], t[0].vendor_id))
             vendors = [r.model_copy(update={"score": float(s)}) for r, s in out[:limit]]
-            return m.DiscoverResult(count=len(vendors), vendors=vendors).model_dump(mode="json")
+            return m.DiscoverResult(count=len(vendors), total=len(out), vendors=vendors).model_dump(mode="json")
 
         @app.get("/v2/vendors/{vendor_id}")
         async def get_vendor(vendor_id: str):
@@ -468,7 +511,7 @@ class FakeRegistry:
             rec = reg.records.get(vendor_id)
             if rec is None or not rec.verified:
                 raise HTTPException(404, {"code": "not_found", "message": "no verified vendor " + vendor_id})
-            return {"vendor_id": vendor_id, "keys": reg.keys[vendor_id]}
+            return m.KeySet(vendor_id=vendor_id, keys=reg.keys[vendor_id]).model_dump(mode="json")
 
         return app
 

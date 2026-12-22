@@ -5,8 +5,8 @@ version) and never availability: ``stock``, ``available``, ``in_stock`` and ``pu
 dropped on write, because inventory is live data that quotes check (PLAN §4.7).
 
 * ``full_sync`` pages through ``list_products`` (including inactive products), replaces the
-  vendor's rows, then runs a delta sync from the first page's catalog version, so edits made while
-  paging are not lost.
+  vendor's rows, records the catalog version of the **first** page and resumes ``catalog_changes``
+  from it (PLAN §4.8 "mirror resume point"), so edits made while paging are not lost.
 * ``delta_sync`` reads ``catalog_changes`` from the stored version, collects every page while
   ``has_more``, re-fetches each changed SKU **once** with ``get_product``, applies everything in
   one transaction and advances the version. ``resync_required`` (retention overflow) falls back to
@@ -26,6 +26,7 @@ from typing import Any, Literal, Protocol
 from ..protocol.canonical import catalog_digest
 from ..protocol.clock import Clock, SystemClock, is_past, utc_iso
 from ..protocol.models import ChangeFeed, Product, ProductPage, ProductStatus
+from .vendor_session import VendorToolError
 
 LIVE_FIELDS = ("stock", "available", "in_stock", "purchasable")
 """Inventory fields never stored in a mirror."""
@@ -225,7 +226,15 @@ class CatalogMirror:
         events = 0
         changed: list[str] = []
         while True:
-            feed = await session.catalog_changes(since)
+            try:
+                feed = await session.catalog_changes(since)
+            except VendorToolError as exc:
+                # since_version > current_version (PLAN §4.8): the vendor's catalog went backwards
+                # (e.g. restored from a backup). Our history is meaningless; rebuild from scratch.
+                if exc.code != "invalid_request" or not allow_resync:
+                    raise
+                feed = ChangeFeed(from_version=since, to_version=since, current_version=0, events=[],
+                                  has_more=False, resync_required=True)
             if feed.resync_required:
                 if not allow_resync:
                     raise MirrorError(f"{vendor_id}: change feed requires resync right after a full sync")

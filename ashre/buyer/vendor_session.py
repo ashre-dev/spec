@@ -5,21 +5,29 @@
     outcome = await session.ensure_access(wallet)     # 402 → pay → redeem_access → Bearer token
     result = await session.search(intent)             # validated SearchResult
     signed = await session.quote([QuoteItem(...)], ships_to="FI")   # signed.raw is what to verify
+    rsv = await session.reserve(signed.quote.quote_id)              # reserve, then pay, then
+    placed = await session.checkout(..., reservation_id=rsv.reservation_id)  # check out at once
+
+**402 binding** (PLAN §4.13.9): the challenge is not signed, so it is paid only if its ``price``,
+``currency`` and ``pay_to.account_id`` equal the registry-served manifest's ``access`` and
+``payment`` terms. Anything else raises ``ChallengeMismatch`` (skip the vendor, report why).
 
 Every gated call that meets a 402 after access was set up (e.g. the token expired) re-acquires
 access **once** through the remembered wallet and retries; a second 402 surfaces as
-``PaymentRequired``. ``on_access`` is told about every access acquisition so the orchestrator can
-publish ``vendor.payment_required`` / ``payment.access_paid`` / ``vendor.access_granted``.
+``PaymentRequired``. ``on_access`` is told about every access decision (paid or refused) so the
+orchestrator can publish ``vendor.payment_required`` / ``payment.access_paid`` /
+``vendor.access_granted`` / ``vendor.skipped``.
 
 All results are validated ``ashre.protocol.models`` objects. Signed objects (quotes, receipts)
 also keep the **raw dict as received**, which is what signature verification must use.
+``order_status`` is free and authorized by the secret ``order_token`` that checkout returns.
 """
 
 from __future__ import annotations
 
 import inspect
-from decimal import Decimal
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Awaitable, Callable, Literal, Mapping, TypeVar
 
 import httpx
@@ -37,8 +45,9 @@ from ..protocol.models import (
     PaymentIntent,
     Product,
     ProductPage,
-    QuoteItem,
     Quote,
+    QuoteItem,
+    QuoteRejection,
     Reservation,
     SearchResult,
     ShippingAddress,
@@ -66,7 +75,15 @@ class VendorUnavailable(VendorSessionError):
 
 
 class VendorProtocolError(VendorSessionError):
-    """The vendor answered, but not per the ASHRE contract (JSON-RPC error, invalid payload, bad challenge)."""
+    """The vendor answered, but not per the ASHRE contract (JSON-RPC error, invalid payload)."""
+
+
+class ChallengeMismatch(VendorProtocolError):
+    """A 402 challenge does not match the registry-served manifest terms; nothing was paid."""
+
+    def __init__(self, vendor_id: str, reason: str) -> None:
+        super().__init__(vendor_id, f"402 challenge refused: {reason}")
+        self.reason = reason
 
 
 class VendorToolError(VendorSessionError):
@@ -77,6 +94,31 @@ class VendorToolError(VendorSessionError):
         self.tool = tool
         self.code = code
         self.details = details or {}
+
+    @property
+    def refunded(self) -> bool:
+        """True when the vendor refunded the payment it rejected (PLAN §4.13.4)."""
+        return self.details.get("refunded") is True
+
+
+class QuoteRejected(VendorToolError):
+    """``create_quote`` refused some lines. ``rejection`` lists why, with successor hints."""
+
+    def __init__(self, vendor_id: str, message: str, details: dict[str, Any]) -> None:
+        super().__init__(vendor_id, t.CREATE_QUOTE, "quote_rejected", message, details)
+        try:
+            self.rejection: QuoteRejection | None = QuoteRejection.model_validate(details)
+        except ValidationError:
+            self.rejection = None
+
+    def substitutes(self) -> dict[str, list[str]]:
+        """Per rejected SKU, candidate substitutes: its ``replaced_by`` first, then ``alternatives``."""
+        out: dict[str, list[str]] = {}
+        for issue in self.rejection.lines if self.rejection else []:
+            options = ([issue.replaced_by] if issue.replaced_by else []) + [
+                a for a in issue.alternatives if a != issue.replaced_by]
+            out[issue.sku] = options
+        return out
 
 
 class AccessError(VendorSessionError):
@@ -99,7 +141,7 @@ class AccessOutcome:
     grant: AccessGrant | None = None
     reacquired: bool = False
     error: str | None = None
-    """Why the wallet refused to pay (``status == "refused"``)."""
+    """Why access was refused (``status == "refused"``): budget, decline, or challenge mismatch."""
 
     @property
     def paid(self) -> bool:
@@ -116,11 +158,23 @@ class SignedQuote:
 
 @dataclass
 class PlacedOrder:
-    """An order (from checkout or order_status) plus the raw order and receipt dicts."""
+    """An order (from checkout or order_status) plus the raw order and receipt dicts.
+
+    ``raw`` is internal: it contains the secret ``order_token``. Show users ``public_raw``.
+    """
 
     order: Order
     raw: dict[str, Any]
     receipt_raw: dict[str, Any] | None = field(default=None)
+
+    @property
+    def order_token(self) -> str | None:
+        token = self.raw.get("order_token")
+        return token if isinstance(token, str) else self.order.order_token
+
+    @property
+    def public_raw(self) -> dict[str, Any]:
+        return {k: v for k, v in self.raw.items() if k != "order_token"}
 
 
 @dataclass(frozen=True)
@@ -153,7 +207,12 @@ AccessCallback = Callable[[AccessOutcome], Any | Awaitable[Any]]
 
 
 class VendorSession:
-    """Typed, payment-aware client for one vendor agent."""
+    """Typed, payment-aware client for one vendor agent.
+
+    Pass the **registry-served** ``VendorRecord`` (from ``TrustStore.discover``): its manifest is
+    the reference that 402 challenges are checked against. Without a manifest the session can
+    browse free tools but never pays.
+    """
 
     def __init__(
         self,
@@ -178,6 +237,7 @@ class VendorSession:
         self.grant: AccessGrant | None = None
         self.wallet: BuyerWallet | None = None
         self.access_history: list[AccessOutcome] = []
+        self._quotes: dict[str, SignedQuote] = {}
 
     # ----------------------------------------------------------------- plumbing
 
@@ -189,6 +249,8 @@ class VendorSession:
         except McpProtocolError as exc:
             raise VendorProtocolError(self.vendor_id, f"{tool}: JSON-RPC error {exc.code}: {exc.message}") from exc
         except ToolError as exc:
+            if tool == t.CREATE_QUOTE and exc.code == "quote_rejected":
+                raise QuoteRejected(self.vendor_id, exc.message, exc.details) from exc
             raise VendorToolError(self.vendor_id, tool, exc.code, exc.message, exc.details) from exc
 
     def _validate(self, tool: str, payload: Any, model: type[M]) -> M:
@@ -239,27 +301,27 @@ class VendorSession:
     def has_valid_access(self) -> bool:
         return self.grant is not None and not is_past(self.grant.expires_at, self.clock)
 
-    def _check_challenge(self, challenge: PaymentChallenge) -> None:
-        """Refuse challenges that do not match the registry-verified manifest."""
+    def challenge_mismatch(self, challenge: PaymentChallenge) -> str | None:
+        """Why ``challenge`` must not be paid (PLAN §4.13.9), or None if it matches the manifest."""
         if challenge.vendor_id != self.vendor_id:
-            raise VendorProtocolError(self.vendor_id, f"402 challenge names vendor {challenge.vendor_id!r}")
-        if self.manifest is not None:
-            terms = self.manifest.payment
-            if challenge.pay_to.account_id != terms.account_id:
-                raise VendorProtocolError(
-                    self.vendor_id,
-                    f"402 challenge pays {challenge.pay_to.account_id!r}, manifest says {terms.account_id!r}",
-                )
-            if challenge.currency != self.manifest.access.currency or \
-                    Decimal(challenge.price) > Decimal(self.manifest.access.price):
-                raise VendorProtocolError(
-                    self.vendor_id,
-                    f"402 challenge asks {challenge.price} {challenge.currency}, manifest advertises "
-                    f"{self.manifest.access.price} {self.manifest.access.currency}",
-                )
+            return f"challenge names vendor {challenge.vendor_id!r}"
+        if self.manifest is None:
+            return "no registry-served manifest to check the challenge against"
+        access, payment = self.manifest.access, self.manifest.payment
+        if challenge.currency != access.currency:
+            return f"currency {challenge.currency} differs from the manifest's {access.currency}"
+        if Decimal(challenge.price) != Decimal(access.price):
+            return f"price {challenge.price} differs from the manifest's {access.price} {access.currency}"
+        if challenge.pay_to.account_id != payment.account_id:
+            return f"pays {challenge.pay_to.account_id!r}, the manifest says {payment.account_id!r}"
+        return None
 
     async def _acquire(self, wallet: BuyerWallet, challenge: PaymentChallenge, *, reacquired: bool = False) -> AccessOutcome:
-        self._check_challenge(challenge)
+        mismatch = self.challenge_mismatch(challenge)
+        if mismatch is not None:
+            await self._notify(AccessOutcome("refused", self.vendor_id, challenge=challenge, reacquired=reacquired,
+                                             error=mismatch))
+            raise ChallengeMismatch(self.vendor_id, mismatch)
         try:
             payment = await wallet.pay_access(challenge)
         except WalletError as exc:  # BudgetExceeded, PaymentFailed, ...: nothing to redeem
@@ -284,6 +346,8 @@ class VendorSession:
         Pass the ``challenge`` from a ``PaymentRequired`` you caught to pay it directly; otherwise
         a valid token is reused, or a cheap gated probe (``list_products`` with ``limit=1``)
         discovers whether payment is needed. The wallet is remembered for later re-acquisition.
+        Raises ``ChallengeMismatch``, ``BudgetExceeded``/``PaymentFailed`` (nothing redeemed) or
+        ``AccessError`` (paid, not redeemed).
         """
         self.wallet = wallet
         if challenge is None:
@@ -332,7 +396,10 @@ class VendorSession:
         *,
         buyer_ref: str | None = None,
     ) -> SignedQuote:
-        """``create_quote``. ``SignedQuote.raw`` is the signed dict to verify and to pay."""
+        """``create_quote``. ``SignedQuote.raw`` is the signed dict to verify and to pay.
+
+        Raises ``QuoteRejected`` (with ``rejection`` and ``substitutes()``) when lines cannot be sold.
+        """
         lines = [i.model_dump() if isinstance(i, QuoteItem) else dict(i) for i in items]
         args: dict[str, Any] = {"items": lines, "ships_to": ships_to}
         if buyer_ref is not None:
@@ -341,9 +408,12 @@ class VendorSession:
         quote = self._validate(t.CREATE_QUOTE, raw, Quote)
         if quote.vendor_id != self.vendor_id:
             raise VendorProtocolError(self.vendor_id, f"quote names vendor {quote.vendor_id!r}")
-        return SignedQuote(quote, raw)
+        signed = SignedQuote(quote, raw)
+        self._quotes[quote.quote_id] = signed
+        return signed
 
     async def reserve(self, quote_id: str) -> Reservation:
+        """Hold stock for a quote. Reserve **before** paying (PLAN §4.13.3–4)."""
         return self._validate(t.RESERVE, await self._gated(t.RESERVE, {"quote_id": quote_id}), Reservation)
 
     async def checkout(
@@ -356,12 +426,21 @@ class VendorSession:
         idempotency_key: str | None = None,
         callback_url: str | None = None,
     ) -> PlacedOrder:
-        """``checkout``. The default idempotency key is derived from the quote, so a retried
-        checkout of the same quote can never create a second order."""
+        """``checkout``. Call it right after paying. The default idempotency key is derived from the
+        quote, so a retried checkout of the same quote can never create a second order.
+
+        A ``VendorToolError`` whose ``refunded`` is true means the vendor rejected the order and
+        refunded the payment: report it and re-quote rather than retrying blindly.
+        """
+        ship = shipping.model_dump(exclude_none=True) if isinstance(shipping, ShippingAddress) else dict(shipping)
+        known = self._quotes.get(quote_id)
+        if known is not None and str(ship.get("country", "")).upper() != known.quote.ships_to:
+            raise ValueError(f"shipping country {ship.get('country')!r} must equal the quote's ships_to "
+                             f"{known.quote.ships_to!r} (PLAN §4.13.2)")
         args: dict[str, Any] = {
             "quote_id": quote_id,
             "payment_reference": payment_reference,
-            "shipping": shipping.model_dump(exclude_none=True) if isinstance(shipping, ShippingAddress) else dict(shipping),
+            "shipping": ship,
             "idempotency_key": idempotency_key or f"checkout-{quote_id}",
         }
         if reservation_id is not None:
@@ -370,8 +449,10 @@ class VendorSession:
             args["callback_url"] = callback_url
         return self._placed(t.CHECKOUT, await self._gated(t.CHECKOUT, args))
 
-    async def order_status(self, order_id: str) -> PlacedOrder:
-        return self._placed(t.ORDER_STATUS, await self._gated(t.ORDER_STATUS, {"order_id": order_id}))
+    async def order_status(self, order_id: str, order_token: str) -> PlacedOrder:
+        """Free ``order_status``, authorized by the order's secret ``order_token``."""
+        raw = await self._raw_call(t.ORDER_STATUS, {"order_id": order_id, "order_token": order_token})
+        return self._placed(t.ORDER_STATUS, raw)
 
     def _placed(self, tool: str, raw: dict[str, Any]) -> PlacedOrder:
         order = self._validate(tool, raw, Order)

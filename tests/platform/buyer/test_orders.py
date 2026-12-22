@@ -27,8 +27,10 @@ async def placed(net, kestrel, clock, wallet):
     await session.connect()
     await session.ensure_access(wallet)
     signed = await session.quote([{"sku": "KST-JKT-001", "quantity": 1}, {"sku": "KST-HL-001", "quantity": 2}], "FI")
+    rsv = await session.reserve(signed.quote.quote_id)
     payment = await wallet.pay_order(signed.raw, Approval.grant(signed.raw, clock=clock))
-    order = await session.checkout(signed.quote.quote_id, payment_reference=payment.id, shipping=SHIP)
+    order = await session.checkout(signed.quote.quote_id, payment_reference=payment.id, shipping=SHIP,
+                                   reservation_id=rsv.reservation_id)
     trust = TrustStore(REGISTRY_URL, net.http, clock=clock)
     verification = await trust.verify(order.receipt_raw, "kestrel-outdoor")
     return order, verification, trust
@@ -45,6 +47,25 @@ async def test_save_stores_order_receipt_and_verification(book, placed):
     assert [h.source for h in record.history] == ["checkout"]
 
 
+async def test_order_token_is_stored_secretly_and_redacted_everywhere_visible(book, placed, net, kestrel, clock):
+    """M1.1 point 3: keep the order_token for order_status, never show it."""
+    order, verification, _ = placed
+    token = order.order_token
+    assert token and token.startswith("ot_")
+    record = book.save(order.order, raw=order.raw, receipt_verification=verification)
+    assert book.order_token(order.order.order_id) == token
+    assert "order_token" not in record.raw and record.order.order_token is None
+    assert record.order_token_hint != token and "…" in record.order_token_hint
+    assert token not in repr(record.public_dict())
+    row = book._db.execute("SELECT body_json FROM buyer_orders").fetchone()
+    assert token not in row["body_json"]
+    # the stored token works with the free order_status tool
+    session = VendorSession(kestrel.record(), net.http, clock=clock)
+    status = await session.order_status(order.order.order_id, book.order_token(order.order.order_id))
+    resaved = book.save(status.order, raw=status.raw, receipt_verification=verification, source="poll")
+    assert book.order_token(order.order.order_id) == token and "order_token" not in resaved.raw
+
+
 async def test_unverified_receipt_is_recorded_as_such(book, placed):
     order, _, _ = placed
     bad = VerificationResult(False, "kestrel-outdoor", reason="signature does not verify", code="bad_signature")
@@ -53,6 +74,7 @@ async def test_unverified_receipt_is_recorded_as_such(book, placed):
 
 
 async def test_only_verified_callbacks_change_status_and_all_are_kept(book, placed, kestrel, clock):
+    """Callbacks are verified with the raw-dict path (TrustStore.verify / verify_callback)."""
     order, verification, trust = placed
     order_id = order.order.order_id
     book.save(order.order, raw=order.raw, receipt_verification=verification)
@@ -66,7 +88,9 @@ async def test_only_verified_callbacks_change_status_and_all_are_kept(book, plac
     assert book.get(order_id).status == m.OrderStatus.CONFIRMED
 
     shipped = kestrel.signed_callback(order_id, "shipped", tracking_number="JJFI123")
-    outcome = book.apply_callback(shipped, verified=(await trust.verify(shipped, "kestrel-outdoor")).ok)
+    checked = await trust.verify_callback(shipped, "kestrel-outdoor")
+    assert checked.ok and checked.value.sequence == 2 and checked.value.status == m.OrderStatus.SHIPPED
+    outcome = book.apply_callback(shipped, verified=checked.ok)
     assert outcome.applied and outcome.reason == "applied"
     record = book.get(order_id)
     assert record.status == m.OrderStatus.SHIPPED and record.tracking_number == "JJFI123"
@@ -75,20 +99,48 @@ async def test_only_verified_callbacks_change_status_and_all_are_kept(book, plac
     assert record.history[1].payload["tracking_number"] == "FAKE"
 
 
-async def test_stale_wrong_vendor_unknown_and_malformed_callbacks_are_not_applied(book, placed, kestrel, voltline, clock):
+async def test_callbacks_apply_only_with_a_greater_sequence(book, placed, kestrel, clock):
+    """M1.1 point 4 (PLAN §4.13.10): replays and older sequences are recorded but ignored."""
     order, verification, _ = placed
     order_id = order.order.order_id
     book.save(order.order, raw=order.raw, receipt_verification=verification)
-    clock.advance(60)
-    book.apply_callback(kestrel.signed_callback(order_id, "shipped"), verified=True)
+    packed = kestrel.signed_callback(order_id, "packed", sequence=2)
+    shipped = kestrel.signed_callback(order_id, "shipped", sequence=3, tracking_number="JJFI9")
+    assert book.apply_callback(shipped, verified=True).applied
+    assert book.get(order_id).callback_sequence == 3
 
-    stale = kestrel.signed_callback(order_id, "packed", at="2027-01-15T10:00:30.000Z")
-    assert book.apply_callback(stale, verified=True).reason == "stale: older than the current status"
-    other = voltline.signed_callback(order_id, "cancelled")
+    replay = book.apply_callback(shipped, verified=True)
+    assert not replay.applied and replay.reason == "replayed or out of order: sequence 3 <= last applied 3"
+    late = book.apply_callback(packed, verified=True)  # arrives after shipped
+    assert not late.applied and "sequence 2 <= last applied 3" in late.reason
+    assert book.get(order_id).status == m.OrderStatus.SHIPPED
+
+    delivered = kestrel.signed_callback(order_id, "delivered", sequence=4)
+    assert book.apply_callback(delivered, verified=True).applied
+    record = book.get(order_id)
+    assert record.status == m.OrderStatus.DELIVERED and record.tracking_number == "JJFI9"
+    assert [(h.status, h.applied) for h in record.history if h.source == "callback"] == [
+        ("shipped", True), ("shipped", False), ("packed", False), ("delivered", True)]
+
+
+async def test_wrong_vendor_unknown_and_malformed_callbacks_are_not_applied(book, placed, kestrel, voltline, clock):
+    order, verification, _ = placed
+    order_id = order.order.order_id
+    book.save(order.order, raw=order.raw, receipt_verification=verification)
+    book.apply_callback(kestrel.signed_callback(order_id, "shipped"), verified=True)
+    other = voltline.signed_callback(order_id, "cancelled", sequence=9)
     assert "does not own" in book.apply_callback(other, verified=True).reason
     assert book.apply_callback(kestrel.signed_callback("ord_unknown", "shipped"), verified=True).reason == "unknown order"
     assert book.apply_callback({"order_id": order_id}, verified=True).reason.startswith("malformed callback")
     assert book.get(order_id).status == m.OrderStatus.SHIPPED
+
+
+async def test_resave_never_rolls_back_a_callback_status(book, placed, kestrel, clock):
+    order, verification, _ = placed
+    book.save(order.order, raw=order.raw, receipt_verification=verification)
+    book.apply_callback(kestrel.signed_callback(order.order.order_id, "shipped"), verified=True)
+    record = book.save(order.order, raw=order.raw, receipt_verification=verification, source="poll")  # still "confirmed"
+    assert record.status == m.OrderStatus.SHIPPED
 
 
 async def test_resaving_after_order_status_updates_and_appends_history(book, placed, clock):
@@ -123,6 +175,7 @@ def test_order_without_receipt_yet(book):
         "created_at": "2027-01-15T10:00:00Z", "updated_at": "2027-01-15T10:00:00Z",
     }
     record = book.save(pending)
+    assert record.order_token_hint is None and book.order_token("ord_1") is None
     assert record.receipt_raw is None and not record.receipt_verified and record.receipt_reason == "no receipt yet"
     assert book.receipt("ord_1") is None
 

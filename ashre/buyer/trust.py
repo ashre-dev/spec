@@ -7,6 +7,9 @@ sign on behalf of another. Keys are cached with a TTL; an unknown ``kid`` (key r
 one forced refresh before the signature is rejected.
 
 Verification fails closed: an unreachable registry yields ``ok=False``, never "verified".
+Always verify the **raw dict as received** (``verify_quote`` / ``verify_receipt`` /
+``verify_callback`` use ``ashre.protocol.crypto.verify_signed``: verify the wire object, then
+parse it), never a re-serialised model.
 """
 
 from __future__ import annotations
@@ -14,15 +17,17 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal, Mapping
+from typing import Any, Generic, Literal, Mapping, TypeVar
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ..protocol.clock import Clock, SystemClock
-from ..protocol.crypto import verify_or_raise
+from ..protocol.crypto import verify_or_raise, verify_signed
 from ..protocol.errors import SignatureInvalid
-from ..protocol.models import DiscoverResult, Jwk, VendorRecord
+from ..protocol.models import DiscoverResult, Jwk, OrderCallback, Quote, Receipt, VendorManifest, VendorRecord
+
+M = TypeVar("M", bound=BaseModel)
 
 VerificationCode = Literal[
     "ok", "untrusted_vendor", "bad_signature", "vendor_mismatch", "registry_unavailable", "malformed"
@@ -58,6 +63,18 @@ class VerificationResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {"ok": self.ok, "vendor_id": self.vendor_id, "kid": self.kid, "reason": self.reason, "code": self.code}
+
+
+@dataclass(frozen=True)
+class Verified(Generic[M]):
+    """A verification result plus the parsed object (``value`` is set only when ``ok``)."""
+
+    result: VerificationResult
+    value: M | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.result.ok
 
 
 class TrustStore:
@@ -172,6 +189,8 @@ class TrustStore:
                 raw_keys = body.get("keys") if isinstance(body, dict) else None
                 if not isinstance(raw_keys, list):
                     raise ValueError("missing 'keys' list")
+                if body.get("vendor_id") not in (None, vendor_id):
+                    raise ValueError(f"key set is for {body.get('vendor_id')!r}")
                 keys = [Jwk.model_validate(k).model_dump(mode="json") for k in raw_keys]
             except (ValueError, ValidationError) as exc:
                 raise RegistryUnavailable(f"registry keys body is invalid: {exc}") from exc
@@ -196,11 +215,15 @@ class TrustStore:
 
     # ----------------------------------------------------------------- verification
 
-    async def verify(self, obj: Mapping[str, Any], vendor_id: str) -> VerificationResult:
-        """Verify a signed object (quote, receipt, order callback) as sent by ``vendor_id``.
+    async def manifest_for(self, vendor_id: str) -> VendorManifest:
+        """The registry-served manifest of a **verified** vendor (for binding 402 challenges)."""
+        record = await self.get_vendor(vendor_id)
+        if not record.verified:
+            raise UntrustedVendor(vendor_id)
+        return record.manifest
 
-        Never raises for bad input: every failure is an ``ok=False`` result with a ``code``.
-        """
+    async def _signature_keys(self, obj: Any, vendor_id: str) -> list[dict[str, Any]] | VerificationResult:
+        """Trusted keys for checking ``obj``'s signature, or a failed result explaining why not."""
         if not isinstance(obj, Mapping):
             return VerificationResult(False, vendor_id, reason="not a JSON object", code="malformed")
         claimed = obj.get("vendor_id")
@@ -208,25 +231,51 @@ class TrustStore:
             return VerificationResult(False, vendor_id, reason=f"object names vendor {claimed!r}", code="vendor_mismatch")
         try:
             keys = await self.keys_for(vendor_id)
+            sig = obj.get("signature")
+            kid = sig.get("kid") if isinstance(sig, Mapping) else None
+            if isinstance(kid, str) and kid.startswith(f"{vendor_id}#") and not any(k.get("kid") == kid for k in keys):
+                keys = await self.keys_for(vendor_id, refresh=True)  # possibly a rotated key
+            return keys
         except UntrustedVendor as exc:
             return VerificationResult(False, vendor_id, reason=exc.reason, code="untrusted_vendor")
         except RegistryUnavailable as exc:
             return VerificationResult(False, vendor_id, reason=str(exc), code="registry_unavailable")
 
+    async def verify(self, obj: Mapping[str, Any], vendor_id: str) -> VerificationResult:
+        """Verify a signed raw object (quote, receipt, order callback) as sent by ``vendor_id``.
+
+        Never raises for bad input: every failure is an ``ok=False`` result with a ``code``.
+        """
+        keys = await self._signature_keys(obj, vendor_id)
+        if isinstance(keys, VerificationResult):
+            return keys
         sig = obj.get("signature")
-        kid = sig.get("kid") if isinstance(sig, Mapping) else None
-        if isinstance(kid, str) and kid.startswith(f"{vendor_id}#") and not any(k.get("kid") == kid for k in keys):
-            try:  # possibly a rotated key: refresh once before rejecting
-                keys = await self.keys_for(vendor_id, refresh=True)
-            except UntrustedVendor as exc:
-                return VerificationResult(False, vendor_id, reason=exc.reason, code="untrusted_vendor")
-            except RegistryUnavailable as exc:
-                return VerificationResult(False, vendor_id, reason=str(exc), code="registry_unavailable")
+        kid = sig.get("kid") if isinstance(sig, Mapping) and isinstance(sig.get("kid"), str) else None
         try:
             used = verify_or_raise(obj, keys, expected_owner=vendor_id)
         except SignatureInvalid as exc:
-            return VerificationResult(False, vendor_id, kid=kid if isinstance(kid, str) else None, reason=str(exc),
-                                      code="bad_signature")
-        except Exception as exc:  # malformed signature fields of any kind
-            return VerificationResult(False, vendor_id, reason=f"malformed signature: {exc}", code="malformed")
+            return VerificationResult(False, vendor_id, kid=kid, reason=str(exc), code="bad_signature")
         return VerificationResult(True, vendor_id, kid=used)
+
+    async def verify_as(self, raw: Mapping[str, Any], model: type[M], vendor_id: str) -> Verified[M]:
+        """Verify the raw wire object, then parse it into ``model`` (``crypto.verify_signed``)."""
+        keys = await self._signature_keys(raw, vendor_id)
+        if isinstance(keys, VerificationResult):
+            return Verified(keys)
+        sig = raw.get("signature")
+        kid = sig.get("kid") if isinstance(sig, Mapping) and isinstance(sig.get("kid"), str) else None
+        try:
+            value = verify_signed(raw, model, keys, expected_owner=vendor_id)
+        except SignatureInvalid as exc:
+            code: VerificationCode = "malformed" if "is not a valid" in str(exc) else "bad_signature"
+            return Verified(VerificationResult(False, vendor_id, kid=kid, reason=str(exc), code=code))
+        return Verified(VerificationResult(True, vendor_id, kid=kid), value)
+
+    async def verify_quote(self, raw: Mapping[str, Any], vendor_id: str) -> Verified[Quote]:
+        return await self.verify_as(raw, Quote, vendor_id)
+
+    async def verify_receipt(self, raw: Mapping[str, Any], vendor_id: str) -> Verified[Receipt]:
+        return await self.verify_as(raw, Receipt, vendor_id)
+
+    async def verify_callback(self, raw: Mapping[str, Any], vendor_id: str) -> Verified[OrderCallback]:
+        return await self.verify_as(raw, OrderCallback, vendor_id)

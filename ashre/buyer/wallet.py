@@ -27,6 +27,7 @@ from ..payments.base import PaymentWallet
 from ..protocol import money
 from ..protocol.canonical import digest
 from ..protocol.clock import Clock, SystemClock, is_past, utc_iso
+from ..protocol.errors import AshreError
 from ..protocol.models import PaymentChallenge, PaymentIntent, PaymentIntentStatus, PaymentMethod, Quote
 
 SpendKind = Literal["access", "order"]
@@ -60,6 +61,17 @@ class ApprovalRequired(WalletError):
 
 class QuoteExpired(WalletError):
     """The quote's price lock ran out; paying it would be rejected at checkout."""
+
+
+class PaymentProcessorError(WalletError):
+    """The payment processor refused the request (``idempotency_conflict``, ``unavailable``, ...).
+
+    Idempotency keys are scoped per payer: reusing one with different parameters is a conflict.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"payment processor refused: {code}: {message}")
+        self.code = code
 
 
 class PaymentFailed(WalletError):
@@ -250,6 +262,8 @@ class BuyerWallet:
                 payer_id=self.payer_id, metadata={"purpose": "access", "vendor_id": challenge.vendor_id},
                 idempotency_key=f"access-{challenge.vendor_id}-{secrets.token_hex(8)}",
             )
+        except AshreError as exc:
+            raise PaymentProcessorError(str(exc.code), exc.message) from exc
         finally:
             self._pending_access -= price
         self._record("access", challenge.vendor_id, challenge.price, challenge.currency, intent)
@@ -299,16 +313,32 @@ class BuyerWallet:
         if earlier is not None:
             return earlier
         use: PaymentMethod = method or self.method
-        intent = await self.payment_wallet.pay(
-            amount=q.total, currency=q.currency, pay_to=q.pay_to, method=use, payer_id=self.payer_id,
-            metadata={"purpose": "order", "vendor_id": q.vendor_id, "quote_id": q.quote_id},
-            idempotency_key=f"order-{q.quote_id}",
-        )
+        try:
+            intent = await self.payment_wallet.pay(
+                amount=q.total, currency=q.currency, pay_to=q.pay_to, method=use, payer_id=self.payer_id,
+                metadata={"purpose": "order", "vendor_id": q.vendor_id, "quote_id": q.quote_id},
+                idempotency_key=f"order-{q.quote_id}",  # scoped per payer by the processor
+            )
+        except AshreError as exc:
+            raise PaymentProcessorError(str(exc.code), exc.message) from exc
         self._record("order", q.vendor_id, q.total, q.currency, intent, quote_id=q.quote_id)
         if intent.status not in _COUNTED:
             raise PaymentFailed(intent)
         self._paid_orders[q.quote_id] = intent
         return intent
+
+    def mark_refunded(self, payment_reference: str) -> SpendEntry | None:
+        """Record that a vendor refunded ``payment_reference`` (checkout error with
+        ``details.refunded``, PLAN §4.13.4). The entry stops counting as spent, and its quote can be
+        paid again only after a new approval of a new quote (the old quote id is not reused)."""
+        for i, e in enumerate(self.ledger.entries):
+            if e.payment_reference == payment_reference:
+                updated = e.model_copy(update={"status": PaymentIntentStatus.REFUNDED.value})
+                self.ledger.entries[i] = updated
+                if e.quote_id is not None:
+                    self._paid_orders.pop(e.quote_id, None)
+                return updated
+        return None
 
     # ----------------------------------------------------------------- internals
 
