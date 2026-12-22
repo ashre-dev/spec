@@ -416,6 +416,7 @@ owner.** An agent edits only paths it owns; anything else goes in its report as 
 | `pyproject.toml`, `uv.lock`, `.gitignore`, `CLAUDE.MD`, `README.MD` | Orchestrator | all |
 | `ashre/__init__.py`, `ashre/protocol/**`, `ashre/mcp/**` | Orchestrator | 0 |
 | `ashre/payments/base.py`, `ashre/payments/fake.py`, `ashre/testing.py`, `ashre/seed/__init__.py`, `ashre/seed/models.py` | Orchestrator | 0 |
+| `ashre/stack.py` (in-process full network harness), `tests/platform/stack/**` | Orchestrator | 1 |
 | `tests/platform/conftest.py`, `tests/platform/{protocol,mcp,payments_contract}/**` | Orchestrator | 0 |
 | `planning/PLAN.md`, `planning/VALIDATION.md` | Orchestrator | all |
 | `spec/**` (normative spec, exported JSON Schemas), `scripts/export_schemas.py`, `tests/platform/spec/**` | Design | 1–2 |
