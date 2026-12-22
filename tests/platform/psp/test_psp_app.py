@@ -258,3 +258,46 @@ async def test_state_persists_in_sqlite_file(tmp_path, clock):
         replay = await create(http, confirm=True, method="bank_transfer", idempotency_key="idem-persist")
         assert replay["id"] == pi["id"] and replay["status"] == "succeeded"
     reopened.state.store.close()
+
+
+# ---------------------------------------------------------------- concurrency (store level, real threads)
+
+
+def test_concurrent_creates_with_same_idempotency_key_yield_one_intent(clock):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ashre.protocol.models import PaymentIntentCreate
+    from ashre.psp.store import PspStore
+
+    store = PspStore(clock=clock)
+    store.upsert_account("acct_kestrel")
+    req = PaymentIntentCreate(**intent_body(idempotency_key="idem-race"))
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        results = list(pool.map(lambda _: store.create_intent(req, confirm=True), range(64)))
+    assert len({intent.id for intent, _ in results}) == 1
+    assert sum(1 for _, replayed in results if not replayed) == 1
+    assert len(store.list_intents("acct_kestrel")) == 1
+    store.close()
+
+
+def test_concurrent_refunds_refund_exactly_once(clock):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ashre.protocol.errors import AshreError
+    from ashre.protocol.models import PaymentIntentCreate
+    from ashre.psp.store import PspStore
+
+    store = PspStore(clock=clock)
+    store.upsert_account("acct_kestrel")
+    intent, _ = store.create_intent(PaymentIntentCreate(**intent_body()), confirm=True)
+
+    def attempt(_):
+        try:
+            return store.refund(intent.id).status
+        except AshreError as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        outcomes = list(pool.map(attempt, range(32)))
+    assert outcomes.count("refunded") == 1 and outcomes.count("conflict") == 31
+    store.close()
