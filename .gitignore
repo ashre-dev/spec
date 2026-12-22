@@ -8,3 +8,6 @@ build/
 .env
 .idea/
 .DS_Store
+.claude/
+var/
+.pytest_cache/
