@@ -632,6 +632,10 @@ class Order(Model):
     status_history: list[StatusChange] = Field(default_factory=list)
     order_token: str | None = None
     """Secret capability returned by ``checkout``; required by ``order_status`` (which is free)."""
+    status_sequence: int = Field(default=1, ge=1)
+    """Sequence number of the current status: 1 for the status set at checkout (``confirmed`` or
+    ``pending_payment``), +1 for every later change. Equals ``len(status_history)``. Callbacks
+    carry the sequence of the change they report, so the first callback has sequence 2."""
 
 
 class OrderStatusParams(Params):
