@@ -205,14 +205,14 @@ def _cap_code(pf: int) -> str:
 
 
 def _ceramic_labels(pf: int) -> tuple[str, str, str | None]:
-    """``(human, ascii, alt_uF)``: 100000 -> ('100nF', '100nF', '0.1uF')."""
+    """``(human, ascii, alt_uF)``: 100000 -> ('100nF', '100nF', '0.1uF'); 1000000 -> ('1µF', '1uF', '1uF')."""
     if pf < 1000:
         return f"{pf}pF", f"{pf}pF", None
     if pf < 1_000_000:
         nf = _num(Decimal(pf) / 1000)
         return f"{nf}nF", f"{nf}nF", f"{_num(Decimal(pf) / 1_000_000)}uF"
     uf = _num(Decimal(pf) / 1_000_000)
-    return f"{uf}µF", f"{uf}uF", None
+    return f"{uf}µF", f"{uf}uF", f"{uf}uF"
 
 
 def _ceramics(b: _Builder) -> None:
@@ -844,7 +844,8 @@ SOLDERING = (
     ("VLT-SLD-HELPHANDS", "Helping hands with magnifier and 4 flexible arms", "12.90", {"arms": 4,
                                                                                          "magnifier": True},
      ["helping-hands", "third-hand", "magnifier"]),
-    ("VLT-SLD-TIPCLEAN", "Brass tip cleaner with stand", "5.90", {}, ["tip-cleaner", "brass-wool", "cleaning"]),
+    ("VLT-SLD-TIPCLEAN", "Brass tip cleaner with stand", "5.90", {"material": "brass wool"},
+     ["tip-cleaner", "brass-wool", "cleaning"]),
 )
 
 HAND_TOOLS = (
@@ -871,7 +872,8 @@ HAND_TOOLS = (
     ("VLT-HT-CUTMAT-A4", "Self-healing cutting mat A4", "9.90", {"size": "A4"}, ["cutting-mat", "workbench"]),
     ("VLT-HT-HEATGUN2000", "Heat gun 2000 W with 4 nozzles", "34.90", {"power_w": 2000},
      ["heat-gun", "heat-shrink", "hot-air"]),
-    ("VLT-HT-PCBVISE", "PCB holder vise, 360° rotating", "21.90", {}, ["pcb-holder", "vise", "workbench"]),
+    ("VLT-HT-PCBVISE", "PCB holder vise, 360° rotating", "21.90", {"rotation_deg": 360, "max_board_mm": 200},
+     ["pcb-holder", "vise", "workbench"]),
     ("VLT-HT-ZW-KNIFE", "Zangwerk precision utility knife with 10 blades", "5.90", {"blades": 10},
      ["knife", "utility-knife", "hobby-knife"]),
 )
@@ -893,7 +895,8 @@ TEST_EQUIPMENT = (
      {"cat_rating": "CAT III 1000 V"}, ["test-leads", "probes", "multimeter"]),
     ("VLT-TST-CROC-P10", "Alligator clip test leads — pack of 10", "3.90", {"pack_size": 10},
      ["test-leads", "alligator-clips", "crocodile-clips"]),
-    ("VLT-TST-COMPTEST", "Component tester for transistors, LCR and diodes", "16.90", {},
+    ("VLT-TST-COMPTEST", "Component tester for transistors, LCR and diodes", "16.90",
+     {"measures": "transistors, diodes, resistance, inductance, capacitance"},
      ["component-tester", "lcr", "transistor-tester"]),
     ("VLT-TST-LOGIC8", "USB logic analyzer 8 channels 24 MHz", "12.90", {"channels": 8, "sample_rate_mhz": 24},
      ["logic-analyzer", "usb", "debug", "protocol"]),
