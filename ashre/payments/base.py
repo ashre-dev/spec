@@ -26,6 +26,11 @@ class PaymentGateway(Protocol):
 
     async def retrieve(self, payment_reference: str) -> PaymentIntent: ...
 
+    async def refund(self, payment_reference: str) -> PaymentIntent:
+        """Refund a succeeded payment destined to this account (R0-02 backstop: a vendor that
+        rejects a checkout after the buyer paid must refund). Raises ``AshreError``."""
+        ...
+
 
 @runtime_checkable
 class PaymentWallet(Protocol):
@@ -58,18 +63,25 @@ def verify_intent(
     vendor_id: str,
     quote_id: str | None = None,
     allow_processing: bool = False,
+    payer_id: str | None = None,
+    allowed_methods: list[str] | None = None,
 ) -> None:
     """Check that ``intent`` pays exactly what is owed, to whom, for what. Raises ``AshreError``.
 
     * ``payment_invalid``: wrong amount, currency, destination, purpose, vendor or quote binding.
     * ``payment_failed``: the payment failed, was refunded, or was never confirmed.
     * ``payment_not_settled``: still ``processing`` (unless ``allow_processing``).
+
+    ``quote_id`` is required when ``purpose == "order"``. Pass ``payer_id`` to bind the payment to the
+    caller (e.g. the access token's payer) and ``allowed_methods`` to enforce the vendor's methods.
     """
+    if purpose == "order" and not quote_id:
+        raise ValueError("verify_intent(purpose='order') requires quote_id")
     expected_minor = money.to_minor(amount, currency)
     problems = []
     if intent.destination != destination:
         problems.append("destination")
-    if intent.currency != money.check_currency(currency):
+    if str(intent.currency).upper() != money.check_currency(currency):
         problems.append("currency")
     if intent.amount_minor != expected_minor:
         problems.append("amount")
@@ -80,6 +92,10 @@ def verify_intent(
         problems.append("vendor_id")
     if quote_id is not None and md.get("quote_id") != quote_id:
         problems.append("quote_id")
+    if payer_id is not None and intent.payer_id != payer_id:
+        problems.append("payer_id")
+    if allowed_methods is not None and intent.method not in allowed_methods:
+        problems.append("method")
     if problems:
         raise AshreError(
             ErrorCode.PAYMENT_INVALID,

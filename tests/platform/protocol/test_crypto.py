@@ -89,11 +89,20 @@ def test_missing_or_malformed_signature_is_not_verified(kp):
     assert not verify(bad2, kp.public_jwk())
 
 
-def test_signature_survives_model_round_trip(kp):
-    signed = kp.sign(QUOTE)
+def test_model_produced_quote_survives_round_trip(kp):
+    produced = Quote.model_validate(QUOTE).model_dump(mode="json")  # how vendors build quotes
+    signed = kp.sign(produced)
     round_tripped = Quote.model_validate(signed).model_dump(mode="json")
     assert round_tripped == signed
     assert verify(round_tripped, kp.public_jwk())
+
+
+def test_verify_signed_checks_raw_bytes_even_when_model_adds_defaults(kp):
+    from ashre.protocol.crypto import verify_signed
+    raw = kp.sign(QUOTE)  # raw wire object lacks defaulted fields such as line_discount
+    quote = verify_signed(raw, Quote, kp.public_jwk())
+    assert quote.lines[0].line_discount == "0.00"
+    assert not verify(quote.model_dump(mode="json"), kp.public_jwk())  # why you must verify raw
 
 
 def test_deterministic_keys_and_seed_round_trip():
