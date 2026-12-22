@@ -1,8 +1,9 @@
 """Clients for ``ashre-pay-sim`` (``ashre.psp``): wallet, gateway and admin controls.
 
-    wallet = PspWallet("http://localhost:8101", http)                    # buyer: PaymentWallet
-    gateway = PspGateway("http://localhost:8101", "acct_kestrel", http)  # vendor: PaymentGateway
     admin = PspAdmin("http://localhost:8101", http, admin_key="…")       # dev stack and tests
+    secret = (await admin.ensure_account("acct_kestrel"))["secret_key"]
+    gateway = PspGateway("http://localhost:8101", "acct_kestrel", http, secret)  # vendor: PaymentGateway
+    wallet = PspWallet("http://localhost:8101", http)                    # buyer: PaymentWallet
 
 Failures surface as ``AshreError``: the simulator's own error codes are passed through; an
 unreachable simulator is ``unavailable`` (never ``not_found``, so a vendor can tell "no such
@@ -22,7 +23,6 @@ from ..protocol import money
 from ..protocol.errors import AshreError, ErrorCode
 from ..protocol.models import PaymentIntent, PaymentIntentCreate, PaymentIntentStatus, PaymentMethod, PayTo
 
-ACCOUNT_HEADER = "X-Psp-Account"
 PAYER_HEADER = "X-Psp-Payer"
 ADMIN_HEADER = "X-Psp-Admin"
 DEFAULT_ADMIN_KEY = "psp-admin-dev"
@@ -128,11 +128,24 @@ class PspWallet(_PspClient):
 
 
 class PspGateway(_PspClient):
-    """Vendor side (``PaymentGateway``): retrieves and refunds intents destined to ``account_id`` only."""
+    """Vendor side (``PaymentGateway``): retrieves and refunds intents destined to ``account_id`` only.
 
-    def __init__(self, base_url: str, account_id: str, http: httpx.AsyncClient) -> None:
+    ``secret_key`` is the account's PSP secret (issued by ``PspAdmin.ensure_account``), sent as
+    ``Authorization: Bearer``. The account id alone is public and grants nothing (R1-01).
+    """
+
+    def __init__(self, base_url: str, account_id: str, http: httpx.AsyncClient, secret_key: str) -> None:
+        if not secret_key:
+            raise ValueError("PspGateway needs the account's secret_key")
         super().__init__(base_url, http)
         self.account_id = account_id
+        self._secret_key = secret_key
+
+    def _extra_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._secret_key}"}
+
+    def __repr__(self) -> str:  # never print the secret
+        return f"PspGateway({self.base_url!r}, {self.account_id!r})"
 
     async def _scoped(self, method: str, payment_reference: str, suffix: str = "") -> PaymentIntent:
         missing = AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found",
@@ -140,8 +153,7 @@ class PspGateway(_PspClient):
         if _check_reference(payment_reference) is not None:
             raise missing
         try:
-            data = await self._request(method, f"/v1/payment_intents/{quote(payment_reference, safe='')}{suffix}",
-                                       headers={ACCOUNT_HEADER: self.account_id})
+            data = await self._request(method, f"/v1/payment_intents/{quote(payment_reference, safe='')}{suffix}")
         except AshreError as exc:
             if exc.code == ErrorCode.NOT_FOUND:
                 raise missing from exc
@@ -174,7 +186,8 @@ class PspAdmin(_PspClient):
         return {ADMIN_HEADER: self._admin_key}
 
     async def ensure_account(self, account_id: str, display_name: str | None = None) -> dict[str, str]:
-        """Create the account if missing (idempotent)."""
+        """Create the account if missing (idempotent). Returns ``{account_id, display_name, secret_key}``;
+        hand ``secret_key`` to the vendor's ``PspGateway`` and to nobody else."""
         body: dict[str, Any] = {"account_id": account_id}
         if display_name:
             body["display_name"] = display_name
@@ -190,17 +203,25 @@ class PspAdmin(_PspClient):
         """Clear a bank transfer: ``processing`` → ``succeeded``."""
         return await self._transition(intent_id, "settle")
 
+    async def fail(self, intent_id: str, reason: str = "bank_transfer_returned") -> PaymentIntent:
+        """Fail a ``processing`` (or unconfirmed) payment, e.g. a returned bank transfer (R1-15)."""
+        if (bad := _check_reference(intent_id)) is not None:
+            raise bad
+        data = await self._request("POST", f"/v1/payment_intents/{quote(intent_id, safe='')}/fail",
+                                   json={"failure_reason": reason})
+        return PaymentIntent.model_validate(data)
+
     async def refund(self, intent_id: str) -> PaymentIntent:
         """Refund a ``succeeded`` payment (operator override of the account scope)."""
         return await self._transition(intent_id, "refund")
 
     async def list_for(self, account_id: str, *, status: PaymentIntentStatus | str | None = None,
                        limit: int = 100) -> list[PaymentIntent]:
-        """Intents destined to ``account_id``, newest first."""
+        """Intents destined to ``account_id``, newest first (admin read)."""
         params: dict[str, Any] = {"destination": account_id, "limit": limit}
         if status is not None:
             params["status"] = str(PaymentIntentStatus(status).value)
-        data = await self._request("GET", "/v1/payment_intents", params=params, headers={ACCOUNT_HEADER: account_id})
+        data = await self._request("GET", "/v1/payment_intents", params=params)
         return [PaymentIntent.model_validate(i) for i in data["data"]]
 
     async def healthy(self) -> bool:

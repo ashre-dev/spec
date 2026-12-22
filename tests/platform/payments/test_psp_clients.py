@@ -20,24 +20,72 @@ async def stack(clock):
     app = create_psp_app(clock=clock)
     http, transport = routed_client({PSP: app})
     admin = PspAdmin(PSP, http)
+    admin.secrets = {}  # what the operator hands each vendor
     for acct in ("acct_contract", "acct_other", "acct_kestrel", "acct_voltline"):
-        await admin.ensure_account(acct)
+        admin.secrets[acct] = (await admin.ensure_account(acct))["secret_key"]
     yield http, transport, admin
     await http.aclose()
     app.state.store.close()
 
 
+def gateway(stack, account: str) -> PspGateway:
+    """The vendor gateway for ``account``, holding that account's secret key."""
+    http, _, admin = stack
+    return PspGateway(PSP, account, http, admin.secrets[account])
+
+
 async def test_psp_clients_satisfy_payment_contract(stack):
     http, _, admin = stack
     wallet = PspWallet(PSP, http)
-    await run_payment_contract(wallet, lambda acct: PspGateway(PSP, acct, http), admin.settle)
+    await run_payment_contract(wallet, lambda acct: gateway(stack, acct), admin.settle)
 
 
 async def test_psp_clients_implement_protocols(stack):
     http, _, _ = stack
     assert isinstance(PspWallet(PSP, http), PaymentWallet)
-    gw = PspGateway(PSP, "acct_kestrel", http)
+    gw = gateway(stack, "acct_kestrel")
     assert isinstance(gw, PaymentGateway) and gw.account_id == "acct_kestrel"
+    assert "sk_" not in repr(gw)
+
+
+async def test_gateway_requires_a_secret_key(stack):
+    http, _, _ = stack
+    with pytest.raises(TypeError):
+        PspGateway(PSP, "acct_kestrel", http)  # type: ignore[call-arg]
+    with pytest.raises(ValueError):
+        PspGateway(PSP, "acct_kestrel", http, "")
+
+
+async def test_gateway_with_wrong_or_foreign_secret_sees_nothing(stack):
+    http, _, admin = stack
+    pi = await PspWallet(PSP, http).pay(amount="1.00", currency="EUR", pay_to=KESTREL, method="card",
+                                        payer_id="buyer-1", metadata=ACCESS_META)
+    for secret in ("sk_wrong", admin.secrets["acct_voltline"]):
+        gw = PspGateway(PSP, "acct_kestrel", http, secret)
+        for call in (gw.retrieve, gw.refund):
+            with pytest.raises(AshreError) as exc:
+                await call(pi.id)
+            assert exc.value.code == ErrorCode.NOT_FOUND
+    assert (await gateway(stack, "acct_kestrel").retrieve(pi.id)).status == PaymentIntentStatus.SUCCEEDED
+
+
+async def test_admin_fail_moves_processing_payment_to_failed(stack):
+    http, _, admin = stack
+    bank = await PspWallet(PSP, http).pay(amount="5.00", currency="EUR", pay_to=KESTREL, method="bank_transfer",
+                                          payer_id="buyer-1", metadata=ACCESS_META)
+    failed = await admin.fail(bank.id)
+    assert failed.status == PaymentIntentStatus.FAILED and failed.failure_reason == "bank_transfer_returned"
+    seen = await gateway(stack, "acct_kestrel").retrieve(bank.id)
+    with pytest.raises(AshreError) as exc:
+        verify_intent(seen, amount="5.00", currency="EUR", destination="acct_kestrel", purpose="access",
+                      vendor_id="kestrel-outdoor", allow_processing=True)
+    assert exc.value.code == ErrorCode.PAYMENT_FAILED
+    with pytest.raises(AshreError) as exc:
+        await admin.fail(bank.id, reason="again")
+    assert exc.value.code == ErrorCode.CONFLICT
+    custom = await PspWallet(PSP, http).pay(amount="5.00", currency="EUR", pay_to=KESTREL, method="bank_transfer",
+                                            payer_id="buyer-1", metadata=ACCESS_META)
+    assert (await admin.fail(custom.id, reason="insufficient_funds")).failure_reason == "insufficient_funds"
 
 
 async def test_wallet_converts_to_minor_units_and_passes_metadata(stack):
@@ -46,7 +94,7 @@ async def test_wallet_converts_to_minor_units_and_passes_metadata(stack):
                                         payer_id="buyer-1", metadata=ACCESS_META)
     assert pi.amount_minor == 5 and str(pi.amount()) == "0.05"
     assert pi.metadata == ACCESS_META and pi.destination == "acct_kestrel" and pi.payer_id == "buyer-1"
-    verify_intent(await PspGateway(PSP, "acct_kestrel", http).retrieve(pi.id), amount="0.05", currency="EUR",
+    verify_intent(await gateway(stack, "acct_kestrel").retrieve(pi.id), amount="0.05", currency="EUR",
                   destination="acct_kestrel", purpose="access", vendor_id="kestrel-outdoor")
 
 
@@ -103,7 +151,7 @@ async def test_gateway_cannot_read_other_vendors_payment(stack):
     pi = await PspWallet(PSP, http).pay(amount="1.00", currency="EUR", pay_to=KESTREL, method="card",
                                         payer_id="buyer-1", metadata=ACCESS_META)
     with pytest.raises(AshreError) as exc:
-        await PspGateway(PSP, "acct_voltline", http).retrieve(pi.id)
+        await gateway(stack, "acct_voltline").retrieve(pi.id)
     assert exc.value.code == ErrorCode.NOT_FOUND
 
 
@@ -111,7 +159,7 @@ async def test_gateway_cannot_read_other_vendors_payment(stack):
 async def test_gateway_rejects_malformed_references_as_not_found(stack, ref):
     http, _, _ = stack
     with pytest.raises(AshreError) as exc:
-        await PspGateway(PSP, "acct_kestrel", http).retrieve(ref)
+        await gateway(stack, "acct_kestrel").retrieve(ref)
     assert exc.value.code == ErrorCode.NOT_FOUND
 
 
@@ -119,10 +167,10 @@ async def test_unreachable_psp_is_unavailable_not_not_found(stack):
     http, transport, _ = stack
     transport.unmount(PSP)
     with pytest.raises(AshreError) as exc:
-        await PspGateway(PSP, "acct_kestrel", http).retrieve("pi_000000000000000000000000")
+        await gateway(stack, "acct_kestrel").retrieve("pi_000000000000000000000000")
     assert exc.value.code == ErrorCode.UNAVAILABLE and exc.value.http_status == 503
     with pytest.raises(AshreError) as exc:
-        await PspGateway(PSP, "acct_kestrel", http).refund("pi_000000000000000000000000")
+        await gateway(stack, "acct_kestrel").refund("pi_000000000000000000000000")
     assert exc.value.code == ErrorCode.UNAVAILABLE
     with pytest.raises(AshreError) as exc:
         await PspWallet(PSP, http).pay(amount="1.00", currency="EUR", pay_to=KESTREL, method="card",
@@ -134,11 +182,11 @@ async def test_unreachable_psp_is_unavailable_not_not_found(stack):
 async def test_gateway_refunds_own_succeeded_payment_only(stack):
     http, _, _ = stack
     wallet = PspWallet(PSP, http)
-    kestrel_gw = PspGateway(PSP, "acct_kestrel", http)
+    kestrel_gw = gateway(stack, "acct_kestrel")
     pi = await wallet.pay(amount="18.00", currency="EUR", pay_to=KESTREL, method="card", payer_id="buyer-1",
                           metadata=ACCESS_META)
     with pytest.raises(AshreError) as exc:
-        await PspGateway(PSP, "acct_voltline", http).refund(pi.id)
+        await gateway(stack, "acct_voltline").refund(pi.id)
     assert exc.value.code == ErrorCode.NOT_FOUND
     refunded = await kestrel_gw.refund(pi.id)
     assert refunded.status == PaymentIntentStatus.REFUNDED and refunded.id == pi.id
@@ -192,4 +240,6 @@ async def test_admin_ensure_account_is_idempotent(stack):
     http, _, admin = stack
     a = await admin.ensure_account("acct_kestrel", "Kestrel Outdoor Co.")
     b = await admin.ensure_account("acct_kestrel")
-    assert a == b == {"account_id": "acct_kestrel", "display_name": "Kestrel Outdoor Co."}
+    assert a == b == {"account_id": "acct_kestrel", "display_name": "Kestrel Outdoor Co.",
+                      "secret_key": admin.secrets["acct_kestrel"]}
+    assert all("secret_key" not in acct for acct in await admin.accounts())
