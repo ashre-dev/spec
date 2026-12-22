@@ -120,6 +120,40 @@ class FakeStripe:
                             code="resource_missing", param="intent")
             return JSONResponse(self._render(pi, request.query_params.getlist("expand[]")))
 
+        @app.post("/v1/refunds")
+        async def refund(request: Request) -> JSONResponse:
+            raw = (await request.body()).decode()
+            pairs = parse_qsl(raw, keep_blank_values=True)
+            self.requests.append({"method": "POST", "path": "/v1/refunds", "headers": dict(request.headers),
+                                  "form": pairs, "raw": raw})
+            if not self._authorized(request):
+                return _err(401, "invalid_request_error", "Invalid API Key provided")
+            idem = request.headers.get("idempotency-key")
+            if idem and idem in self._idem:
+                fingerprint, status, body = self._idem[idem]
+                if fingerprint != raw:
+                    return _err(400, "idempotency_error", "Keys for idempotent requests can only be used with the same parameters")
+                return JSONResponse(body, status_code=status, headers={"Idempotent-Replayed": "true"})
+            form = dict(pairs)
+            pi = self.intents.get(form.get("payment_intent", ""))
+            if pi is None:
+                status, body = 400, {"error": {"type": "invalid_request_error", "code": "resource_missing",
+                                               "message": "No such payment_intent", "param": "payment_intent"}}
+            elif not pi.get("latest_charge"):
+                status, body = 400, {"error": {"type": "invalid_request_error", "code": "charge_not_refundable",
+                                               "message": "This PaymentIntent has no successful charge"}}
+            elif self.charges[pi["latest_charge"]]["refunded"]:
+                status, body = 400, {"error": {"type": "invalid_request_error", "code": "charge_already_refunded",
+                                               "message": "Charge has already been refunded."}}
+            else:
+                self.refund(pi["id"])
+                status, body = 200, {"id": f"re_{secrets.token_hex(12)}", "object": "refund", "amount": pi["amount"],
+                                     "payment_intent": pi["id"], "charge": pi["latest_charge"], "status": "succeeded",
+                                     "reverse_transfer": form.get("reverse_transfer") == "true"}
+            if idem:
+                self._idem[idem] = (raw, status, body)
+            return JSONResponse(body, status_code=status)
+
         return app
 
     def _create(self, pairs: list[tuple[str, str]]) -> tuple[int, dict[str, Any]]:

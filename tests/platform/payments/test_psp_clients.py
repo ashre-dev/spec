@@ -115,17 +115,58 @@ async def test_gateway_rejects_malformed_references_as_not_found(stack, ref):
     assert exc.value.code == ErrorCode.NOT_FOUND
 
 
-async def test_unreachable_psp_is_internal_error_not_not_found(stack):
+async def test_unreachable_psp_is_unavailable_not_not_found(stack):
     http, transport, _ = stack
     transport.unmount(PSP)
     with pytest.raises(AshreError) as exc:
         await PspGateway(PSP, "acct_kestrel", http).retrieve("pi_000000000000000000000000")
-    assert exc.value.code == ErrorCode.INTERNAL_ERROR
+    assert exc.value.code == ErrorCode.UNAVAILABLE and exc.value.http_status == 503
+    with pytest.raises(AshreError) as exc:
+        await PspGateway(PSP, "acct_kestrel", http).refund("pi_000000000000000000000000")
+    assert exc.value.code == ErrorCode.UNAVAILABLE
     with pytest.raises(AshreError) as exc:
         await PspWallet(PSP, http).pay(amount="1.00", currency="EUR", pay_to=KESTREL, method="card",
                                        payer_id="buyer-1", metadata=ACCESS_META)
-    assert exc.value.code == ErrorCode.INTERNAL_ERROR
+    assert exc.value.code == ErrorCode.UNAVAILABLE
     assert await PspAdmin(PSP, http).healthy() is False
+
+
+async def test_gateway_refunds_own_succeeded_payment_only(stack):
+    http, _, _ = stack
+    wallet = PspWallet(PSP, http)
+    kestrel_gw = PspGateway(PSP, "acct_kestrel", http)
+    pi = await wallet.pay(amount="18.00", currency="EUR", pay_to=KESTREL, method="card", payer_id="buyer-1",
+                          metadata=ACCESS_META)
+    with pytest.raises(AshreError) as exc:
+        await PspGateway(PSP, "acct_voltline", http).refund(pi.id)
+    assert exc.value.code == ErrorCode.NOT_FOUND
+    refunded = await kestrel_gw.refund(pi.id)
+    assert refunded.status == PaymentIntentStatus.REFUNDED and refunded.id == pi.id
+    with pytest.raises(AshreError) as exc:
+        await kestrel_gw.refund(pi.id)
+    assert exc.value.code == ErrorCode.CONFLICT
+    bank = await wallet.pay(amount="5.00", currency="EUR", pay_to=KESTREL, method="bank_transfer",
+                            payer_id="buyer-1", metadata=ACCESS_META)
+    with pytest.raises(AshreError) as exc:
+        await kestrel_gw.refund(bank.id)  # still processing
+    assert exc.value.code == ErrorCode.CONFLICT
+    for ref in ("pi_unknown_000", "../accounts"):
+        with pytest.raises(AshreError) as exc:
+            await kestrel_gw.refund(ref)
+        assert exc.value.code == ErrorCode.NOT_FOUND
+
+
+async def test_admin_with_wrong_key_is_unauthorized(stack):
+    http, _, _ = stack
+    bad = PspAdmin(PSP, http, admin_key="not-the-key")
+    with pytest.raises(AshreError) as exc:
+        await bad.ensure_account("acct_new")
+    assert exc.value.code == ErrorCode.UNAUTHORIZED
+    pi = await PspWallet(PSP, http).pay(amount="5.00", currency="EUR", pay_to=KESTREL, method="bank_transfer",
+                                        payer_id="buyer-1", metadata=ACCESS_META)
+    with pytest.raises(AshreError) as exc:
+        await bad.settle(pi.id)
+    assert exc.value.code == ErrorCode.UNAUTHORIZED
 
 
 async def test_admin_settle_refund_and_list(stack):

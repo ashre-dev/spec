@@ -5,7 +5,13 @@ from urllib.parse import parse_qsl
 import pytest
 
 from ashre.payments.base import PaymentGateway, PaymentWallet
-from ashre.payments.stripe import StripeGateway, StripeWallet, form_encode, intent_from_stripe
+from ashre.payments.stripe import (
+    StripeGateway,
+    StripeWallet,
+    form_encode,
+    intent_from_stripe,
+    scoped_idempotency_key,
+)
 from ashre.protocol.errors import AshreError, ErrorCode
 from ashre.protocol.models import PaymentIntentStatus, PayTo
 from ashre.testing import routed_client
@@ -54,7 +60,7 @@ async def test_card_request_is_form_encoded_destination_charge(stripe):
     req = fake.requests[-1]
     assert req["headers"]["authorization"] == f"Bearer {KEY}"
     assert req["headers"]["content-type"] == "application/x-www-form-urlencoded"
-    assert req["headers"]["idempotency-key"] == "idem-1"
+    assert req["headers"]["idempotency-key"] == scoped_idempotency_key("buyer-1", "idem-1")
     form = dict(req["form"])
     assert form["amount"] == "1800" and form["currency"] == "eur" and form["confirm"] == "true"
     assert form["transfer_data[destination]"] == ACCT
@@ -195,12 +201,54 @@ async def test_bad_secret_key_is_unauthorized(stripe):
     assert exc.value.code == ErrorCode.UNAUTHORIZED
 
 
-async def test_unreachable_stripe_is_internal_error(stripe):
+async def test_unreachable_stripe_is_unavailable(stripe):
     _, http, transport = stripe
     transport.unmount("https://api.stripe.com")
     with pytest.raises(AshreError) as exc:
         await pay(http)
-    assert exc.value.code == ErrorCode.INTERNAL_ERROR
+    assert exc.value.code == ErrorCode.UNAVAILABLE
+    with pytest.raises(AshreError) as exc:
+        await StripeGateway(KEY, ACCT, http).refund("pi_x")
+    assert exc.value.code == ErrorCode.UNAVAILABLE
+
+
+async def test_gateway_refund_posts_reverse_transfer_refund(stripe):
+    fake, http, _ = stripe
+    gw = StripeGateway(KEY, ACCT, http)
+    pi = await pay(http)
+    refunded = await gw.refund(pi.id)
+    assert refunded.status == PaymentIntentStatus.REFUNDED
+    req = next(r for r in fake.requests if r["path"] == "/v1/refunds")
+    form = dict(req["form"])
+    assert form["payment_intent"] == pi.id and form["reverse_transfer"] == "true"
+    assert req["headers"]["idempotency-key"] == f"ashre-refund-{pi.id}"
+    assert req["headers"]["authorization"] == f"Bearer {KEY}"
+    with pytest.raises(AshreError) as exc:
+        await gw.refund(pi.id)
+    assert exc.value.code == ErrorCode.CONFLICT
+
+
+async def test_gateway_refund_is_scoped_and_needs_succeeded(stripe):
+    fake, http, _ = stripe
+    pi = await pay(http)
+    with pytest.raises(AshreError) as exc:
+        await StripeGateway(KEY, "acct_1Voltline", http).refund(pi.id)
+    assert exc.value.code == ErrorCode.NOT_FOUND
+    bank = await pay(http, method="bank_transfer")
+    with pytest.raises(AshreError) as exc:
+        await StripeGateway(KEY, ACCT, http).refund(bank.id)
+    assert exc.value.code == ErrorCode.CONFLICT
+    assert not any(r["path"] == "/v1/refunds" for r in fake.requests)
+
+
+async def test_idempotency_key_is_scoped_per_payer(stripe):
+    fake, http, _ = stripe
+    a = await pay(http, idempotency_key="idem-shared")
+    key_a = fake.requests[-1]["headers"]["idempotency-key"]
+    b = await pay(http, payer_id="mallory", amount="0.01", idempotency_key="idem-shared")
+    key_b = fake.requests[-1]["headers"]["idempotency-key"]
+    assert a.id != b.id and key_a != key_b
+    assert "idem-shared" not in key_a and "buyer-1" not in key_a and len(key_a) <= 255
 
 
 async def test_invalid_amounts_rejected_before_calling_stripe(stripe):

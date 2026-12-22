@@ -1,12 +1,18 @@
-"""ashre-pay-sim (M3): accounts, payment-intent state machine, idempotency, scoped visibility."""
+"""ashre-pay-sim (M3): accounts, state machine, idempotency, scoped visibility, control auth."""
+
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
 
+from ashre.protocol.errors import AshreError
+from ashre.protocol.models import PaymentIntentCreate
 from ashre.psp import create_psp_app
+from ashre.psp.store import PspStore
 
 BASE = "http://psp.test"
 ACCT = {"X-Psp-Account": "acct_kestrel"}
+ADMIN = {"X-Psp-Admin": "psp-admin-dev"}
 
 
 def intent_body(**overrides):
@@ -21,7 +27,7 @@ async def psp(clock):
     app = create_psp_app(clock=clock)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as http:
         for acct in ("acct_kestrel", "acct_voltline"):
-            r = await http.post("/v1/accounts", json={"account_id": acct, "display_name": acct.title()})
+            r = await http.post("/v1/accounts", json={"account_id": acct, "display_name": acct.title()}, headers=ADMIN)
             assert r.status_code == 200
         yield http
     app.state.store.close()
@@ -32,6 +38,12 @@ async def create(http, confirm=None, **overrides):
     r = await http.post("/v1/payment_intents", json=intent_body(**overrides), params=params)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+async def act(http, intent_id, action):
+    """Call a transition with the credentials it needs (admin for settle, account scope for refund)."""
+    headers = {"settle": ADMIN, "refund": ACCT}.get(action, {})
+    return await http.post(f"/v1/payment_intents/{intent_id}/{action}", headers=headers)
 
 
 def assert_error(r, status, code):
@@ -51,17 +63,31 @@ async def test_healthz(psp):
 
 
 async def test_account_upsert_is_idempotent_and_listed(psp):
-    again = await psp.post("/v1/accounts", json={"account_id": "acct_kestrel"})
+    again = await psp.post("/v1/accounts", json={"account_id": "acct_kestrel"}, headers=ADMIN)
     assert again.json() == {"account_id": "acct_kestrel", "display_name": "Acct_Kestrel"}
-    renamed = await psp.post("/v1/accounts", json={"account_id": "acct_kestrel", "display_name": "Kestrel Outdoor"})
+    renamed = await psp.post("/v1/accounts", json={"account_id": "acct_kestrel", "display_name": "Kestrel Outdoor"},
+                             headers=ADMIN)
     assert renamed.json()["display_name"] == "Kestrel Outdoor"
     listed = (await psp.get("/v1/accounts")).json()["data"]
     assert [a["account_id"] for a in listed] == ["acct_kestrel", "acct_voltline"]
 
 
+async def test_account_upsert_requires_admin_key(psp):
+    for headers in ({}, {"X-Psp-Admin": "wrong"}, ACCT):
+        assert_error(await psp.post("/v1/accounts", json={"account_id": "acct_evil"}, headers=headers),
+                     401, "unauthorized")
+    assert "acct_evil" not in str((await psp.get("/v1/accounts")).json())
+
+
 async def test_account_create_validates_body(psp):
-    assert_error(await psp.post("/v1/accounts", json={"account_id": "x"}), 400, "invalid_request")
-    assert_error(await psp.post("/v1/accounts", json={"account_id": "acct/../x"}), 400, "invalid_request")
+    assert_error(await psp.post("/v1/accounts", json={"account_id": "x"}, headers=ADMIN), 400, "invalid_request")
+    assert_error(await psp.post("/v1/accounts", json={"account_id": "acct/../x"}, headers=ADMIN),
+                 400, "invalid_request")
+
+
+def test_empty_admin_key_is_refused():
+    with pytest.raises(ValueError):
+        create_psp_app(admin_key="")
 
 
 # ---------------------------------------------------------------- state machine
@@ -78,7 +104,7 @@ async def test_create_defaults_to_requires_confirmation(psp, clock):
 async def test_confirm_card_succeeds_and_updates_timestamp(psp, clock):
     pi = await create(psp)
     clock.advance(5)
-    r = await psp.post(f"/v1/payment_intents/{pi['id']}/confirm")
+    r = await act(psp, pi["id"], "confirm")
     assert r.json()["status"] == "succeeded"
     assert r.json()["updated_at"] == "2027-01-15T10:00:05.000Z" and r.json()["created_at"] == pi["created_at"]
 
@@ -91,7 +117,7 @@ async def test_create_with_confirm_true_settles_card_and_upi_immediately(psp):
 async def test_bank_transfer_processes_until_settled(psp):
     pi = await create(psp, confirm=True, method="bank_transfer")
     assert pi["status"] == "processing"
-    r = await psp.post(f"/v1/payment_intents/{pi['id']}/settle")
+    r = await act(psp, pi["id"], "settle")
     assert r.status_code == 200 and r.json()["status"] == "succeeded"
 
 
@@ -102,9 +128,9 @@ async def test_decline_payer_fails_with_card_declined(psp):
 
 async def test_refund_only_from_succeeded(psp):
     pi = await create(psp, confirm=True)
-    r = await psp.post(f"/v1/payment_intents/{pi['id']}/refund")
+    r = await act(psp, pi["id"], "refund")
     assert r.json()["status"] == "refunded"
-    assert_error(await psp.post(f"/v1/payment_intents/{pi['id']}/refund"), 409, "conflict")
+    assert_error(await act(psp, pi["id"], "refund"), 409, "conflict")
 
 
 @pytest.mark.parametrize("setup,action", [
@@ -121,7 +147,7 @@ async def test_refund_only_from_succeeded(psp):
 async def test_invalid_transitions_are_409_and_leave_state_unchanged(psp, setup, action):
     setup = dict(setup)
     pi = await create(psp, confirm=setup.pop("confirm"), **setup)
-    r = await psp.post(f"/v1/payment_intents/{pi['id']}/{action}")
+    r = await act(psp, pi["id"], action)
     assert_error(r, 409, "conflict")
     assert r.json()["error"]["details"]["status"] == pi["status"]
     after = await psp.get(f"/v1/payment_intents/{pi['id']}", headers=ACCT)
@@ -130,10 +156,51 @@ async def test_invalid_transitions_are_409_and_leave_state_unchanged(psp, setup,
 
 async def test_transitions_on_unknown_intent_are_404(psp):
     for action in ("confirm", "settle", "refund"):
-        assert_error(await psp.post(f"/v1/payment_intents/pi_unknown/{action}"), 404, "not_found")
+        assert_error(await act(psp, "pi_unknown", action), 404, "not_found")
 
 
-# ---------------------------------------------------------------- idempotency
+# ---------------------------------------------------------------- control authentication (R0-10)
+
+
+async def test_settle_requires_admin_key(psp):
+    pi = await create(psp, confirm=True, method="bank_transfer")
+    for headers in ({}, {"X-Psp-Admin": "guess"}, ACCT, {"X-Psp-Payer": "buyer-1"}):
+        r = await psp.post(f"/v1/payment_intents/{pi['id']}/settle", headers=headers)
+        assert_error(r, 401, "unauthorized")
+    assert (await psp.get(f"/v1/payment_intents/{pi['id']}", headers=ACCT)).json()["status"] == "processing"
+
+
+async def test_settle_with_custom_admin_key(clock):
+    app = create_psp_app(clock=clock, admin_key="s3cret")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as http:
+        assert (await http.post("/v1/accounts", json={"account_id": "acct_kestrel"}, headers=ADMIN)).status_code == 401
+        await http.post("/v1/accounts", json={"account_id": "acct_kestrel"}, headers={"X-Psp-Admin": "s3cret"})
+        pi = await create(http, confirm=True, method="bank_transfer")
+        r = await http.post(f"/v1/payment_intents/{pi['id']}/settle", headers={"X-Psp-Admin": "s3cret"})
+        assert r.json()["status"] == "succeeded"
+    app.state.store.close()
+
+
+@pytest.mark.parametrize("headers", [
+    {},
+    {"X-Psp-Account": "acct_voltline"},
+    {"X-Psp-Payer": "buyer-1"},       # the payer cannot refund itself
+    {"X-Psp-Admin": "wrong-key"},
+])
+async def test_refund_requires_destination_account_scope(psp, headers):
+    pi = await create(psp, confirm=True)
+    r = await psp.post(f"/v1/payment_intents/{pi['id']}/refund", headers=headers)
+    assert_error(r, 404, "not_found")
+    assert (await psp.get(f"/v1/payment_intents/{pi['id']}", headers=ACCT)).json()["status"] == "succeeded"
+
+
+async def test_admin_can_refund_any_intent(psp):
+    pi = await create(psp, confirm=True)
+    r = await psp.post(f"/v1/payment_intents/{pi['id']}/refund", headers=ADMIN)
+    assert r.json()["status"] == "refunded"
+
+
+# ---------------------------------------------------------------- idempotency (per payer, R0-24)
 
 
 async def test_idempotency_key_returns_same_intent(psp):
@@ -147,11 +214,18 @@ async def test_idempotency_key_returns_same_intent(psp):
 
 async def test_idempotency_key_reused_with_different_parameters_is_conflict(psp):
     first = await create(psp, confirm=True, idempotency_key="idem-2")
-    for change in ({"amount_minor": 1900}, {"payer_id": "someone-else"}, {"destination": "acct_voltline"},
+    for change in ({"amount_minor": 1900}, {"destination": "acct_voltline"}, {"method": "upi"},
                    {"metadata": {"purpose": "access", "vendor_id": "kestrel-outdoor"}}):
         r = await psp.post("/v1/payment_intents", json=intent_body(idempotency_key="idem-2", **change))
         assert_error(r, 409, "idempotency_conflict")
         assert first["id"] not in r.text  # the stored intent is not revealed
+
+
+async def test_idempotency_keys_are_scoped_per_payer(psp):
+    alice = await create(psp, confirm=True, idempotency_key="idem-shared")
+    mallory = await create(psp, confirm=True, payer_id="mallory", amount_minor=1, idempotency_key="idem-shared")
+    assert mallory["id"] != alice["id"] and mallory["payer_id"] == "mallory"
+    assert "buyer-1" not in str(mallory)
 
 
 async def test_distinct_idempotency_keys_create_distinct_intents(psp):
@@ -247,14 +321,14 @@ async def test_state_persists_in_sqlite_file(tmp_path, clock):
     db = str(tmp_path / "var" / "psp.db")
     app = create_psp_app(db, clock=clock)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as http:
-        await http.post("/v1/accounts", json={"account_id": "acct_kestrel"})
+        await http.post("/v1/accounts", json={"account_id": "acct_kestrel"}, headers=ADMIN)
         pi = await create(http, confirm=True, method="bank_transfer", idempotency_key="idem-persist")
     app.state.store.close()
 
     reopened = create_psp_app(db, clock=clock)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=reopened), base_url=BASE) as http:
         assert (await http.get(f"/v1/payment_intents/{pi['id']}", headers=ACCT)).json()["status"] == "processing"
-        assert (await http.post(f"/v1/payment_intents/{pi['id']}/settle")).json()["status"] == "succeeded"
+        assert (await act(http, pi["id"], "settle")).json()["status"] == "succeeded"
         replay = await create(http, confirm=True, method="bank_transfer", idempotency_key="idem-persist")
         assert replay["id"] == pi["id"] and replay["status"] == "succeeded"
     reopened.state.store.close()
@@ -264,11 +338,6 @@ async def test_state_persists_in_sqlite_file(tmp_path, clock):
 
 
 def test_concurrent_creates_with_same_idempotency_key_yield_one_intent(clock):
-    from concurrent.futures import ThreadPoolExecutor
-
-    from ashre.protocol.models import PaymentIntentCreate
-    from ashre.psp.store import PspStore
-
     store = PspStore(clock=clock)
     store.upsert_account("acct_kestrel")
     req = PaymentIntentCreate(**intent_body(idempotency_key="idem-race"))
@@ -281,19 +350,13 @@ def test_concurrent_creates_with_same_idempotency_key_yield_one_intent(clock):
 
 
 def test_concurrent_refunds_refund_exactly_once(clock):
-    from concurrent.futures import ThreadPoolExecutor
-
-    from ashre.protocol.errors import AshreError
-    from ashre.protocol.models import PaymentIntentCreate
-    from ashre.psp.store import PspStore
-
     store = PspStore(clock=clock)
     store.upsert_account("acct_kestrel")
     intent, _ = store.create_intent(PaymentIntentCreate(**intent_body()), confirm=True)
 
     def attempt(_):
         try:
-            return store.refund(intent.id).status
+            return store.refund(intent.id, account_id="acct_kestrel").status
         except AshreError as exc:
             return exc.code
 

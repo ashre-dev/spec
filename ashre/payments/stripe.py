@@ -22,11 +22,14 @@ Status mapping: ``succeeded`` → succeeded (``refunded`` once its charge is ful
 attempt (``last_payment_error`` set) → failed; other ``requires_*`` → requires_confirmation.
 
 The payer id and method travel in reserved ``metadata[ashre_*]`` keys and are stripped from
-``PaymentIntent.metadata`` on the way back. Live keys are refused unless ``allow_live=True``.
+``PaymentIntent.metadata`` on the way back. Idempotency keys are scoped per payer (hashed into the
+``Idempotency-Key``). Refunds use ``POST /v1/refunds`` with ``reverse_transfer=true``. An unreachable
+Stripe is ``unavailable``. Live keys are refused unless ``allow_live=True``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -75,6 +78,15 @@ def form_encode(params: dict[str, Any]) -> str:
     for k, v in params.items():
         walk(v, k)
     return urlencode(pairs)
+
+
+def scoped_idempotency_key(payer_id: str, idempotency_key: str | None) -> str | None:
+    """Per-payer idempotency (R0-24): Stripe scopes keys per platform account, so the payer is folded
+    into the key. Hashing keeps it within Stripe's 255-character limit and hides the payer id."""
+    if not idempotency_key:
+        return None
+    digest = hashlib.sha256(f"{payer_id}\x00{idempotency_key}".encode()).hexdigest()
+    return f"ashre-{digest}"
 
 
 def intent_from_stripe(obj: dict[str, Any]) -> PaymentIntent:
@@ -143,7 +155,9 @@ def _stripe_error(status: int, body: dict[str, Any]) -> AshreError:
     elif etype == "card_error" or status == 402:
         code = ErrorCode.PAYMENT_FAILED
     elif status >= 500 or etype == "api_error":
-        code = ErrorCode.INTERNAL_ERROR
+        code = ErrorCode.UNAVAILABLE
+    elif ecode in ("charge_already_refunded", "charge_not_refundable", "payment_intent_unexpected_state"):
+        code = ErrorCode.CONFLICT
     else:
         code = ErrorCode.INVALID_REQUEST
     details = {"http_status": status, "stripe_type": etype, "stripe_code": ecode, "param": err.get("param")}
@@ -185,14 +199,14 @@ class _StripeClient:
                 headers=self._headers(idempotency_key, form is not None), follow_redirects=False,
             )
         except httpx.HTTPError as exc:
-            raise AshreError(ErrorCode.INTERNAL_ERROR, f"Stripe unreachable: {type(exc).__name__}",
+            raise AshreError(ErrorCode.UNAVAILABLE, f"Stripe unreachable: {type(exc).__name__}",
                              {"base_url": self.base_url}) from exc
         try:
             body = resp.json()
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise AshreError(ErrorCode.INTERNAL_ERROR, f"Stripe returned a non-JSON response (HTTP {resp.status_code})",
+            raise AshreError(ErrorCode.UNAVAILABLE, f"Stripe returned a non-JSON response (HTTP {resp.status_code})",
                              {"http_status": resp.status_code})
         return resp.status_code, body
 
@@ -260,7 +274,8 @@ class StripeWallet(_StripeClient):
             raise AshreError(ErrorCode.INVALID_REQUEST, "amount must be positive")
         form = self.build_form(amount_minor=amount_minor, currency=currency, destination=pay_to.account_id,
                                method=method, payer_id=payer_id, metadata=dict(metadata))
-        status, body = await self._send("POST", "/v1/payment_intents", form=form, idempotency_key=idempotency_key)
+        status, body = await self._send("POST", "/v1/payment_intents", form=form,
+                                        idempotency_key=scoped_idempotency_key(payer_id, idempotency_key))
         if status < 400:
             return intent_from_stripe(body)
         err = body.get("error") if isinstance(body.get("error"), dict) else {}
@@ -294,3 +309,22 @@ class StripeGateway(_StripeClient):
         if intent.destination != self.account_id:
             raise missing
         return intent
+
+    async def refund(self, payment_reference: str) -> PaymentIntent:
+        """Fully refund a ``succeeded`` destination charge to this account and reverse its transfer.
+
+        ``not_found`` if the intent is unknown or destined elsewhere; ``conflict`` unless it is
+        ``succeeded``. Retries are safe: the refund uses a deterministic ``Idempotency-Key``.
+        """
+        intent = await self.retrieve(payment_reference)  # scope check first
+        if intent.status != S.SUCCEEDED:
+            raise AshreError(ErrorCode.CONFLICT,
+                             f"cannot refund a payment in status {intent.status.value!r} (needs 'succeeded')",
+                             {"payment_reference": payment_reference, "status": intent.status.value})
+        form = {"payment_intent": payment_reference, "reverse_transfer": True,
+                "metadata": {"ashre_account_id": self.account_id}}
+        status, body = await self._send("POST", "/v1/refunds", form=form,
+                                        idempotency_key=f"ashre-refund-{payment_reference}")
+        if status >= 400:
+            raise _stripe_error(status, body)
+        return await self.retrieve(payment_reference)

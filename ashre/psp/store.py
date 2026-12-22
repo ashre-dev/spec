@@ -4,7 +4,11 @@ Schema (PLAN §8)::
 
     accounts(account_id PK, display_name)
     payment_intents(id PK, amount_minor, currency, destination, method, payer_id, metadata_json,
-                    status, idempotency_key UNIQUE, created_at, updated_at, failure_reason)
+                    status, idempotency_key, created_at, updated_at, failure_reason,
+                    UNIQUE(payer_id, idempotency_key))
+
+Idempotency keys are scoped per payer (as Stripe scopes them per account, R0-24): two payers can use
+the same key independently, and one payer can never retrieve another's intent by guessing a key.
 
 State machine (same rules as ``ashre.payments.fake.InMemoryPaymentLedger``)::
 
@@ -48,10 +52,11 @@ CREATE TABLE IF NOT EXISTS payment_intents (
     payer_id        TEXT NOT NULL,
     metadata_json   TEXT NOT NULL,
     status          TEXT NOT NULL,
-    idempotency_key TEXT UNIQUE,
+    idempotency_key TEXT,
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
-    failure_reason  TEXT
+    failure_reason  TEXT,
+    UNIQUE (payer_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS ix_payment_intents_destination ON payment_intents(destination);
 """
@@ -136,14 +141,15 @@ class PspStore:
     def create_intent(self, req: PaymentIntentCreate, *, confirm: bool = False) -> tuple[PaymentIntent, bool]:
         """Create (and optionally confirm) an intent. Returns ``(intent, replayed)``.
 
-        A repeated ``idempotency_key`` with identical parameters returns the stored intent in its
-        current state (``replayed=True``). The same key with different parameters is an
-        ``idempotency_conflict``: the key is never re-bound and the stored intent is not revealed.
+        A repeated ``(payer_id, idempotency_key)`` with identical parameters returns the stored intent
+        in its current state (``replayed=True``). The same payer and key with different parameters is
+        an ``idempotency_conflict``: the key is never re-bound and the stored intent is not revealed.
         """
         with self._tx() as c:
             if req.idempotency_key:
                 row = c.execute(
-                    "SELECT * FROM payment_intents WHERE idempotency_key = ?", (req.idempotency_key,)
+                    "SELECT * FROM payment_intents WHERE payer_id = ? AND idempotency_key = ?",
+                    (req.payer_id, req.idempotency_key),
                 ).fetchone()
                 if row is not None:
                     existing = self._intent(row)
@@ -203,9 +209,15 @@ class PspStore:
             self._require(c, intent_id, S.PROCESSING, "settle")
             return self._set(c, intent_id, S.SUCCEEDED)
 
-    def refund(self, intent_id: str) -> PaymentIntent:
-        """Full refund: ``succeeded`` → ``refunded``."""
+    def refund(self, intent_id: str, *, account_id: str | None = None) -> PaymentIntent:
+        """Full refund: ``succeeded`` → ``refunded``.
+
+        With ``account_id``, only an intent destined to that account can be refunded; any other is
+        ``not_found`` (indistinguishable from an unknown id). ``None`` is the admin override.
+        """
         with self._tx() as c:
+            if account_id is not None and self._get(c, intent_id).destination != account_id:
+                raise AshreError(ErrorCode.NOT_FOUND, f"payment intent {intent_id!r} not found", {"id": intent_id})
             self._require(c, intent_id, S.SUCCEEDED, "refund")
             return self._set(c, intent_id, S.REFUNDED)
 
@@ -250,6 +262,5 @@ def _same_request(intent: PaymentIntent, req: PaymentIntentCreate) -> bool:
         and intent.currency == req.currency
         and intent.destination == req.destination
         and intent.method == req.method
-        and intent.payer_id == req.payer_id
         and intent.metadata == req.metadata
     )

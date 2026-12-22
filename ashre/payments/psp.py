@@ -2,10 +2,10 @@
 
     wallet = PspWallet("http://localhost:8101", http)                    # buyer: PaymentWallet
     gateway = PspGateway("http://localhost:8101", "acct_kestrel", http)  # vendor: PaymentGateway
-    admin = PspAdmin("http://localhost:8101", http)                      # dev stack and tests
+    admin = PspAdmin("http://localhost:8101", http, admin_key="…")       # dev stack and tests
 
 Failures surface as ``AshreError``: the simulator's own error codes are passed through; an
-unreachable simulator is ``internal_error`` (never ``not_found``, so a vendor can tell "no such
+unreachable simulator is ``unavailable`` (never ``not_found``, so a vendor can tell "no such
 payment" from "processor down").
 """
 
@@ -24,6 +24,9 @@ from ..protocol.models import PaymentIntent, PaymentIntentCreate, PaymentIntentS
 
 ACCOUNT_HEADER = "X-Psp-Account"
 PAYER_HEADER = "X-Psp-Payer"
+ADMIN_HEADER = "X-Psp-Admin"
+DEFAULT_ADMIN_KEY = "psp-admin-dev"
+"""Matches ``ashre.psp.app.DEFAULT_ADMIN_KEY`` (dev only)."""
 _REFERENCE_RE = re.compile(r"^[A-Za-z0-9_\-]{1,128}$")
 
 
@@ -35,12 +38,24 @@ def _error_from_response(resp: httpx.Response) -> AshreError:
         err = {}
     raw_code = str(err.get("code", ""))
     try:
-        code = ErrorCode(raw_code)
+        code: ErrorCode = ErrorCode(raw_code)
     except ValueError:
-        code = ErrorCode.NOT_FOUND if resp.status_code == 404 else ErrorCode.INTERNAL_ERROR
+        if resp.status_code == 404:
+            code = ErrorCode.NOT_FOUND
+        elif resp.status_code >= 500:
+            code = ErrorCode.UNAVAILABLE
+        else:
+            code = ErrorCode.INTERNAL_ERROR
     details = err.get("details") if isinstance(err.get("details"), dict) else {}
     message = str(err.get("message") or f"payment processor answered HTTP {resp.status_code}")
     return AshreError(code, message, {**details, "http_status": resp.status_code})
+
+
+def _check_reference(payment_reference: str) -> AshreError | None:
+    if _REFERENCE_RE.fullmatch(payment_reference or ""):
+        return None
+    return AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found",
+                      {"payment_reference": payment_reference})
 
 
 class _PspClient:
@@ -50,13 +65,17 @@ class _PspClient:
         self.base_url = base_url.rstrip("/")
         self.http = http
 
+    def _extra_headers(self) -> dict[str, str]:
+        return {}
+
     async def _request(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None,
                        headers: dict[str, str] | None = None) -> Any:
         try:
             resp = await self.http.request(method, f"{self.base_url}{path}", json=json, params=params,
-                                           headers=headers, follow_redirects=False)
+                                           headers={**self._extra_headers(), **(headers or {})},
+                                           follow_redirects=False)
         except httpx.HTTPError as exc:
-            raise AshreError(ErrorCode.INTERNAL_ERROR,
+            raise AshreError(ErrorCode.UNAVAILABLE,
                              f"payment processor unreachable at {self.base_url}: {type(exc).__name__}",
                              {"psp_url": self.base_url}) from exc
         if resp.status_code >= 400:
@@ -64,7 +83,7 @@ class _PspClient:
         try:
             return resp.json()
         except ValueError as exc:
-            raise AshreError(ErrorCode.INTERNAL_ERROR, "payment processor returned a non-JSON response",
+            raise AshreError(ErrorCode.UNAVAILABLE, "payment processor returned a non-JSON response",
                              {"psp_url": self.base_url, "http_status": resp.status_code}) from exc
 
 
@@ -72,7 +91,8 @@ class PspWallet(_PspClient):
     """Buyer side (``PaymentWallet``): creates and confirms a payment intent in one call.
 
     Payments go to the simulator at ``base_url``; ``pay_to.psp_url`` from a vendor is not followed
-    (the buyer chooses which processor it talks to, a vendor cannot redirect it).
+    (the buyer chooses which processor it talks to, a vendor cannot redirect it). Idempotency keys
+    are scoped per ``payer_id`` by the simulator.
     """
 
     async def pay(
@@ -100,28 +120,27 @@ class PspWallet(_PspClient):
 
     async def retrieve(self, payment_reference: str, payer_id: str) -> PaymentIntent:
         """A payment the buyer made, read through its payer scope."""
-        if not _REFERENCE_RE.fullmatch(payment_reference):
-            raise AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found")
+        if (bad := _check_reference(payment_reference)) is not None:
+            raise bad
         data = await self._request("GET", f"/v1/payment_intents/{quote(payment_reference, safe='')}",
                                    headers={PAYER_HEADER: payer_id})
         return PaymentIntent.model_validate(data)
 
 
 class PspGateway(_PspClient):
-    """Vendor side (``PaymentGateway``): retrieves intents destined to ``account_id`` only."""
+    """Vendor side (``PaymentGateway``): retrieves and refunds intents destined to ``account_id`` only."""
 
     def __init__(self, base_url: str, account_id: str, http: httpx.AsyncClient) -> None:
         super().__init__(base_url, http)
         self.account_id = account_id
 
-    async def retrieve(self, payment_reference: str) -> PaymentIntent:
-        """The intent, or ``AshreError(NOT_FOUND)`` if unknown or destined to another account."""
+    async def _scoped(self, method: str, payment_reference: str, suffix: str = "") -> PaymentIntent:
         missing = AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found",
                              {"payment_reference": payment_reference})
-        if not _REFERENCE_RE.fullmatch(payment_reference or ""):
+        if _check_reference(payment_reference) is not None:
             raise missing
         try:
-            data = await self._request("GET", f"/v1/payment_intents/{quote(payment_reference, safe='')}",
+            data = await self._request(method, f"/v1/payment_intents/{quote(payment_reference, safe='')}{suffix}",
                                        headers={ACCOUNT_HEADER: self.account_id})
         except AshreError as exc:
             if exc.code == ErrorCode.NOT_FOUND:
@@ -132,9 +151,27 @@ class PspGateway(_PspClient):
             raise missing
         return intent
 
+    async def retrieve(self, payment_reference: str) -> PaymentIntent:
+        """The intent, or ``AshreError(NOT_FOUND)`` if unknown or destined to another account."""
+        return await self._scoped("GET", payment_reference)
+
+    async def refund(self, payment_reference: str) -> PaymentIntent:
+        """Refund a ``succeeded`` payment to this account (``conflict`` otherwise; ``not_found`` if not ours)."""
+        return await self._scoped("POST", payment_reference, "/refund")
+
 
 class PspAdmin(_PspClient):
-    """Processor controls for the dev stack and tests (accounts, settlement, refunds, listings)."""
+    """Processor controls for the dev stack and tests (accounts, settlement, refunds, listings).
+
+    Sends the simulator admin key (``X-Psp-Admin``) with every request.
+    """
+
+    def __init__(self, base_url: str, http: httpx.AsyncClient, admin_key: str = DEFAULT_ADMIN_KEY) -> None:
+        super().__init__(base_url, http)
+        self._admin_key = admin_key
+
+    def _extra_headers(self) -> dict[str, str]:
+        return {ADMIN_HEADER: self._admin_key}
 
     async def ensure_account(self, account_id: str, display_name: str | None = None) -> dict[str, str]:
         """Create the account if missing (idempotent)."""
@@ -154,7 +191,7 @@ class PspAdmin(_PspClient):
         return await self._transition(intent_id, "settle")
 
     async def refund(self, intent_id: str) -> PaymentIntent:
-        """Refund a ``succeeded`` payment."""
+        """Refund a ``succeeded`` payment (operator override of the account scope)."""
         return await self._transition(intent_id, "refund")
 
     async def list_for(self, account_id: str, *, status: PaymentIntentStatus | str | None = None,
@@ -173,7 +210,7 @@ class PspAdmin(_PspClient):
             return False
 
     async def _transition(self, intent_id: str, action: str) -> PaymentIntent:
-        if not _REFERENCE_RE.fullmatch(intent_id):
-            raise AshreError(ErrorCode.NOT_FOUND, f"payment intent {intent_id!r} not found")
+        if (bad := _check_reference(intent_id)) is not None:
+            raise bad
         data = await self._request("POST", f"/v1/payment_intents/{quote(intent_id, safe='')}/{action}")
         return PaymentIntent.model_validate(data)
