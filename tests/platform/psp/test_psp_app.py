@@ -24,6 +24,7 @@ async def psp(clock):
             r = await http.post("/v1/accounts", json={"account_id": acct, "display_name": acct.title()})
             assert r.status_code == 200
         yield http
+    app.state.store.close()
 
 
 async def create(http, confirm=None, **overrides):
@@ -256,3 +257,4 @@ async def test_state_persists_in_sqlite_file(tmp_path, clock):
         assert (await http.post(f"/v1/payment_intents/{pi['id']}/settle")).json()["status"] == "succeeded"
         replay = await create(http, confirm=True, method="bank_transfer", idempotency_key="idem-persist")
         assert replay["id"] == pi["id"] and replay["status"] == "succeeded"
+    reopened.state.store.close()

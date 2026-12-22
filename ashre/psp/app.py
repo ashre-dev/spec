@@ -22,7 +22,8 @@ headers model the boundary rather than enforce it against a hostile client.
 
 from __future__ import annotations
 
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -81,7 +82,13 @@ def create_psp_app(db_path: str = ":memory:", *, clock: Clock | None = None) -> 
     """Build the simulator. State lives in SQLite at ``db_path`` (``":memory:"`` for tests)."""
     clock = clock or SystemClock()
     store = PspStore(db_path, clock=clock)
-    app = FastAPI(title=SERVICE, version=__version__, docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        store.close()  # runs under a real server; in-process tests close app.state.store themselves
+
+    app = FastAPI(title=SERVICE, version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.store = store
     app.state.clock = clock
     install_error_handlers(app)

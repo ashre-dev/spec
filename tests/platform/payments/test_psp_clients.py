@@ -17,12 +17,14 @@ ACCESS_META = {"purpose": "access", "vendor_id": "kestrel-outdoor"}
 
 @pytest.fixture
 async def stack(clock):
-    http, transport = routed_client({PSP: create_psp_app(clock=clock)})
+    app = create_psp_app(clock=clock)
+    http, transport = routed_client({PSP: app})
     admin = PspAdmin(PSP, http)
     for acct in ("acct_contract", "acct_other", "acct_kestrel", "acct_voltline"):
         await admin.ensure_account(acct)
     yield http, transport, admin
     await http.aclose()
+    app.state.store.close()
 
 
 async def test_psp_clients_satisfy_payment_contract(stack):
