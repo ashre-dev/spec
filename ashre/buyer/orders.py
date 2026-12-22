@@ -1,0 +1,294 @@
+"""The buyer's order book (SQLite): orders, receipts, receipt verification, status history.
+
+    book = OrderBook("var/console.db", clock=clock)
+    book.save(placed.order, raw=placed.raw, receipt_verification=result)
+    book.apply_callback(callback_dict, verified=(await trust.verify(callback_dict, vendor_id)).ok)
+    lines = book.lines_for_reorder(order_id)
+
+Only **verified** callbacks change an order's status; every callback is still kept in the history
+(with ``applied`` and a reason) so the console can show rejected or stale updates.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+
+from ..protocol.clock import Clock, SystemClock, parse_iso, utc_iso
+from ..protocol.models import Order, OrderCallback, OrderStatus, Receipt
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS buyer_orders (
+    order_id TEXT PRIMARY KEY,
+    vendor_id TEXT NOT NULL,
+    quote_id TEXT NOT NULL,
+    payer_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    status_at TEXT NOT NULL,
+    total TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    payment_reference TEXT NOT NULL,
+    tracking_number TEXT,
+    session_id TEXT,
+    body_json TEXT NOT NULL,
+    receipt_json TEXT,
+    receipt_verified INTEGER NOT NULL DEFAULT 0,
+    receipt_kid TEXT,
+    receipt_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS buyer_order_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    verified INTEGER NOT NULL,
+    applied INTEGER NOT NULL,
+    reason TEXT,
+    payload_json TEXT,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS buyer_order_history_order ON buyer_order_history(order_id, id);
+"""
+
+
+@dataclass
+class HistoryEntry:
+    """One status report about an order (checkout, poll, or vendor callback)."""
+
+    status: str
+    at: str
+    source: str
+    verified: bool
+    applied: bool
+    reason: str | None = None
+    payload: dict[str, Any] | None = None
+
+
+@dataclass
+class OrderRecord:
+    """An order as the buyer stores it."""
+
+    order: Order
+    raw: dict[str, Any]
+    status: OrderStatus
+    receipt_raw: dict[str, Any] | None
+    receipt_verified: bool
+    receipt_kid: str | None
+    receipt_reason: str | None
+    tracking_number: str | None
+    session_id: str | None
+    created_at: str
+    updated_at: str
+    history: list[HistoryEntry] = field(default_factory=list)
+
+    @property
+    def order_id(self) -> str:
+        return self.order.order_id
+
+    @property
+    def vendor_id(self) -> str:
+        return self.order.vendor_id
+
+
+@dataclass
+class CallbackOutcome:
+    """What ``apply_callback`` did with one callback."""
+
+    applied: bool
+    reason: str
+    record: OrderRecord | None
+
+
+@dataclass
+class ReorderLine:
+    """One line of a past order, for building a reorder (resolve successors before quoting)."""
+
+    sku: str
+    quantity: int
+    name: str
+    unit_price: str
+    product_version: int
+
+
+def _ver(result: Any) -> tuple[bool, str | None, str | None]:
+    """Normalise a verification result (``VerificationResult``, dict, bool or None)."""
+    if result is None:
+        return False, None, "not verified"
+    if isinstance(result, bool):
+        return result, None, None if result else "verification failed"
+    if isinstance(result, dict):
+        return bool(result.get("ok")), result.get("kid"), result.get("reason")
+    return bool(getattr(result, "ok", False)), getattr(result, "kid", None), getattr(result, "reason", None)
+
+
+class OrderBook:
+    """Persistent store of the buyer's orders."""
+
+    def __init__(self, db_path: str = ":memory:", *, clock: Clock | None = None) -> None:
+        self.clock = clock or SystemClock()
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
+        self._db.row_factory = sqlite3.Row
+        with self._lock:
+            self._db.executescript(_SCHEMA)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    # ----------------------------------------------------------------- writes
+
+    def save(
+        self,
+        order: Order | dict[str, Any],
+        *,
+        raw: dict[str, Any] | None = None,
+        receipt_verification: Any = None,
+        session_id: str | None = None,
+        source: str = "checkout",
+    ) -> OrderRecord:
+        """Insert or replace an order with its receipt and the receipt's verification result.
+
+        ``raw`` is the order dict as received (its ``receipt`` is stored verbatim for later
+        re-verification). Saving an order again (e.g. ``pending_payment`` → ``confirmed`` after
+        ``order_status``) updates it and appends to its history.
+        """
+        raw_dict = dict(raw) if raw is not None else (dict(order) if isinstance(order, dict) else order.model_dump(mode="json"))
+        model = order if isinstance(order, Order) else Order.model_validate(raw_dict)
+        receipt_raw = raw_dict.get("receipt") if isinstance(raw_dict.get("receipt"), dict) else None
+        verified, kid, reason = _ver(receipt_verification) if receipt_raw is not None else (False, None, "no receipt yet")
+        now = utc_iso(self.clock.now())
+        with self._lock:
+            existing = self._db.execute("SELECT created_at, session_id FROM buyer_orders WHERE order_id = ?",
+                                        (model.order_id,)).fetchone()
+            created = existing["created_at"] if existing else now
+            sess = session_id or (existing["session_id"] if existing else None)
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO buyer_orders (order_id, vendor_id, quote_id, payer_id, status, status_at,"
+                    " total, currency, payment_reference, tracking_number, session_id, body_json, receipt_json,"
+                    " receipt_verified, receipt_kid, receipt_reason, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (model.order_id, model.vendor_id, model.quote_id, model.payer_id, model.status.value,
+                     model.updated_at, model.total, model.currency, model.payment_reference, model.tracking_number,
+                     sess, json.dumps(raw_dict, sort_keys=True, ensure_ascii=False),
+                     json.dumps(receipt_raw, sort_keys=True, ensure_ascii=False) if receipt_raw is not None else None,
+                     1 if verified else 0, kid, reason, created, now),
+                )
+                self._history(model.order_id, model.status.value, model.updated_at, source, verified=True,
+                              applied=True, reason=None, payload=None)
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        record = self.get(model.order_id)
+        assert record is not None
+        return record
+
+    def _history(self, order_id: str, status: str, at: str, source: str, *, verified: bool, applied: bool,
+                 reason: str | None, payload: dict[str, Any] | None) -> None:
+        self._db.execute(
+            "INSERT INTO buyer_order_history (order_id, status, at, source, verified, applied, reason, payload_json,"
+            " recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (order_id, status, at, source, 1 if verified else 0, 1 if applied else 0, reason,
+             json.dumps(payload, sort_keys=True, ensure_ascii=False) if payload is not None else None,
+             utc_iso(self.clock.now())),
+        )
+
+    def apply_callback(self, callback: dict[str, Any], verified: bool) -> CallbackOutcome:
+        """Record a vendor ``order.status_changed`` callback; apply it only if ``verified``.
+
+        Not applied (but kept in history when the order is known): unverified signature, vendor id
+        that does not own the order, or a callback older than the last applied status.
+        """
+        try:
+            cb = OrderCallback.model_validate(callback)
+        except ValidationError as exc:
+            return CallbackOutcome(False, f"malformed callback: {exc.error_count()} errors", None)
+        with self._lock:
+            row = self._db.execute("SELECT vendor_id, status_at FROM buyer_orders WHERE order_id = ?",
+                                   (cb.order_id,)).fetchone()
+            if row is None:
+                return CallbackOutcome(False, "unknown order", None)
+            reason: str | None = None
+            if not verified:
+                reason = "signature not verified"
+            elif cb.vendor_id != row["vendor_id"]:
+                reason = f"vendor {cb.vendor_id} does not own this order"
+            elif parse_iso(cb.at) < parse_iso(row["status_at"]):
+                reason = "stale: older than the current status"
+            applied = reason is None
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                if applied:
+                    self._db.execute(
+                        "UPDATE buyer_orders SET status = ?, status_at = ?,"
+                        " tracking_number = COALESCE(?, tracking_number), updated_at = ? WHERE order_id = ?",
+                        (cb.status.value, cb.at, cb.tracking_number, utc_iso(self.clock.now()), cb.order_id),
+                    )
+                self._history(cb.order_id, cb.status.value, cb.at, "callback", verified=verified, applied=applied,
+                              reason=reason, payload=dict(callback))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        return CallbackOutcome(applied, reason or "applied", self.get(cb.order_id))
+
+    # ----------------------------------------------------------------- reads
+
+    def _record(self, row: sqlite3.Row) -> OrderRecord:
+        raw = json.loads(row["body_json"])
+        hist = [
+            HistoryEntry(status=h["status"], at=h["at"], source=h["source"], verified=bool(h["verified"]),
+                         applied=bool(h["applied"]), reason=h["reason"],
+                         payload=json.loads(h["payload_json"]) if h["payload_json"] else None)
+            for h in self._db.execute(
+                "SELECT * FROM buyer_order_history WHERE order_id = ? ORDER BY id", (row["order_id"],))
+        ]
+        return OrderRecord(
+            order=Order.model_validate(raw), raw=raw, status=OrderStatus(row["status"]),
+            receipt_raw=json.loads(row["receipt_json"]) if row["receipt_json"] else None,
+            receipt_verified=bool(row["receipt_verified"]), receipt_kid=row["receipt_kid"],
+            receipt_reason=row["receipt_reason"], tracking_number=row["tracking_number"],
+            session_id=row["session_id"], created_at=row["created_at"], updated_at=row["updated_at"], history=hist,
+        )
+
+    def get(self, order_id: str) -> OrderRecord | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM buyer_orders WHERE order_id = ?", (order_id,)).fetchone()
+            return None if row is None else self._record(row)
+
+    def list(self, *, vendor_id: str | None = None, status: str | None = None, limit: int = 100) -> list[OrderRecord]:
+        """Orders, newest first, optionally filtered."""
+        sql, args = "SELECT * FROM buyer_orders WHERE 1=1", []
+        if vendor_id:
+            sql += " AND vendor_id = ?"
+            args.append(vendor_id)
+        if status:
+            sql += " AND status = ?"
+            args.append(status)
+        sql += " ORDER BY created_at DESC, order_id DESC LIMIT ?"
+        args.append(limit)
+        with self._lock:
+            return [self._record(r) for r in self._db.execute(sql, args).fetchall()]
+
+    def receipt(self, order_id: str) -> Receipt | None:
+        record = self.get(order_id)
+        return None if record is None or record.receipt_raw is None else Receipt.model_validate(record.receipt_raw)
+
+    def lines_for_reorder(self, order_id: str) -> list[ReorderLine]:
+        """The lines of a past order (SKU, quantity, what was paid). Raises ``KeyError`` if unknown."""
+        record = self.get(order_id)
+        if record is None:
+            raise KeyError(order_id)
+        return [ReorderLine(sku=line.sku, quantity=line.quantity, name=line.name, unit_price=line.unit_price,
+                            product_version=line.product_version) for line in record.order.lines]
