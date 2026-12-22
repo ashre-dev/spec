@@ -1,0 +1,255 @@
+"""SQLite persistence and the payment-intent state machine for ``ashre-pay-sim``.
+
+Schema (PLAN §8)::
+
+    accounts(account_id PK, display_name)
+    payment_intents(id PK, amount_minor, currency, destination, method, payer_id, metadata_json,
+                    status, idempotency_key UNIQUE, created_at, updated_at, failure_reason)
+
+State machine (same rules as ``ashre.payments.fake.InMemoryPaymentLedger``)::
+
+    requires_confirmation --confirm--> succeeded        (card, upi)
+                          --confirm--> processing       (bank_transfer)
+                          --confirm--> failed           (payer_id ending "-decline")
+    processing            --settle---> succeeded
+    succeeded             --refund---> refunded
+
+Any other transition raises ``AshreError(CONFLICT)``. One connection guarded by an ``RLock``;
+every mutation runs inside ``BEGIN IMMEDIATE`` so concurrent requests serialise cleanly.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from typing import Iterator
+
+from ..protocol.clock import Clock, utc_iso
+from ..protocol.errors import AshreError, ErrorCode
+from ..protocol.ids import new_id
+from ..protocol.models import PaymentIntent, PaymentIntentCreate, PaymentIntentStatus
+
+S = PaymentIntentStatus
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    account_id   TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payment_intents (
+    id              TEXT PRIMARY KEY,
+    amount_minor    INTEGER NOT NULL CHECK (amount_minor > 0),
+    currency        TEXT NOT NULL,
+    destination     TEXT NOT NULL REFERENCES accounts(account_id),
+    method          TEXT NOT NULL,
+    payer_id        TEXT NOT NULL,
+    metadata_json   TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    idempotency_key TEXT UNIQUE,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    failure_reason  TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_payment_intents_destination ON payment_intents(destination);
+"""
+
+DECLINE_SUFFIX = "-decline"
+
+
+class PspStore:
+    """Accounts and payment intents for the simulator. Thread-safe."""
+
+    def __init__(self, db_path: str = ":memory:", *, clock: Clock) -> None:
+        self.clock = clock
+        if db_path != ":memory:":
+            parent = os.path.dirname(os.path.abspath(db_path))
+            os.makedirs(parent, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+
+    # ------------------------------------------------------------------ plumbing
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            else:
+                self._conn.execute("COMMIT")
+
+    def _now(self) -> str:
+        return utc_iso(self.clock.now())
+
+    @staticmethod
+    def _intent(row: sqlite3.Row) -> PaymentIntent:
+        return PaymentIntent(
+            id=row["id"], amount_minor=row["amount_minor"], currency=row["currency"],
+            destination=row["destination"], method=row["method"], payer_id=row["payer_id"],
+            metadata=json.loads(row["metadata_json"]), status=S(row["status"]),
+            created_at=row["created_at"], updated_at=row["updated_at"], failure_reason=row["failure_reason"],
+        )
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # ------------------------------------------------------------------ accounts
+
+    def upsert_account(self, account_id: str, display_name: str | None = None) -> dict[str, str]:
+        """Create the account, or update its display name. Idempotent."""
+        with self._tx() as c:
+            row = c.execute("SELECT display_name FROM accounts WHERE account_id = ?", (account_id,)).fetchone()
+            if row is None:
+                name = display_name or account_id
+                c.execute("INSERT INTO accounts(account_id, display_name) VALUES (?, ?)", (account_id, name))
+            elif display_name and display_name != row["display_name"]:
+                name = display_name
+                c.execute("UPDATE accounts SET display_name = ? WHERE account_id = ?", (name, account_id))
+            else:
+                name = row["display_name"]
+        return {"account_id": account_id, "display_name": name}
+
+    def get_account(self, account_id: str) -> dict[str, str] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT account_id, display_name FROM accounts WHERE account_id = ?", (account_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_accounts(self) -> list[dict[str, str]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT account_id, display_name FROM accounts ORDER BY account_id").fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------ payment intents
+
+    def create_intent(self, req: PaymentIntentCreate, *, confirm: bool = False) -> tuple[PaymentIntent, bool]:
+        """Create (and optionally confirm) an intent. Returns ``(intent, replayed)``.
+
+        A repeated ``idempotency_key`` with identical parameters returns the stored intent in its
+        current state (``replayed=True``). The same key with different parameters is an
+        ``idempotency_conflict``: the key is never re-bound and the stored intent is not revealed.
+        """
+        with self._tx() as c:
+            if req.idempotency_key:
+                row = c.execute(
+                    "SELECT * FROM payment_intents WHERE idempotency_key = ?", (req.idempotency_key,)
+                ).fetchone()
+                if row is not None:
+                    existing = self._intent(row)
+                    if not _same_request(existing, req):
+                        raise AshreError(
+                            ErrorCode.IDEMPOTENCY_CONFLICT,
+                            "idempotency_key was already used with different parameters",
+                            {"idempotency_key": req.idempotency_key},
+                        )
+                    return existing, True
+            if c.execute("SELECT 1 FROM accounts WHERE account_id = ?", (req.destination,)).fetchone() is None:
+                raise AshreError(
+                    ErrorCode.INVALID_REQUEST,
+                    f"destination account {req.destination!r} does not exist",
+                    {"destination": req.destination},
+                )
+            now = self._now()
+            intent_id = new_id("pi")
+            c.execute(
+                "INSERT INTO payment_intents(id, amount_minor, currency, destination, method, payer_id, "
+                "metadata_json, status, idempotency_key, created_at, updated_at, failure_reason) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                (intent_id, req.amount_minor, req.currency, req.destination, req.method, req.payer_id,
+                 json.dumps(req.metadata, sort_keys=True), S.REQUIRES_CONFIRMATION.value, req.idempotency_key,
+                 now, now),
+            )
+            if confirm:
+                return self._confirm(c, intent_id), False
+            return self._get(c, intent_id), False
+
+    def get_intent(self, intent_id: str) -> PaymentIntent | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM payment_intents WHERE id = ?", (intent_id,)).fetchone()
+        return self._intent(row) if row else None
+
+    def list_intents(self, destination: str, *, status: PaymentIntentStatus | None = None,
+                     limit: int = 100) -> list[PaymentIntent]:
+        """Intents destined to ``destination``, newest first."""
+        sql = "SELECT * FROM payment_intents WHERE destination = ?"
+        args: list[object] = [destination]
+        if status is not None:
+            sql += " AND status = ?"
+            args.append(status.value)
+        sql += " ORDER BY rowid DESC LIMIT ?"
+        args.append(limit)
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [self._intent(r) for r in rows]
+
+    def confirm(self, intent_id: str) -> PaymentIntent:
+        with self._tx() as c:
+            return self._confirm(c, intent_id)
+
+    def settle(self, intent_id: str) -> PaymentIntent:
+        """Bank transfer cleared: ``processing`` → ``succeeded``."""
+        with self._tx() as c:
+            self._require(c, intent_id, S.PROCESSING, "settle")
+            return self._set(c, intent_id, S.SUCCEEDED)
+
+    def refund(self, intent_id: str) -> PaymentIntent:
+        """Full refund: ``succeeded`` → ``refunded``."""
+        with self._tx() as c:
+            self._require(c, intent_id, S.SUCCEEDED, "refund")
+            return self._set(c, intent_id, S.REFUNDED)
+
+    # ------------------------------------------------------------------ transitions (inside a tx)
+
+    def _get(self, c: sqlite3.Connection, intent_id: str) -> PaymentIntent:
+        row = c.execute("SELECT * FROM payment_intents WHERE id = ?", (intent_id,)).fetchone()
+        if row is None:
+            raise AshreError(ErrorCode.NOT_FOUND, f"payment intent {intent_id!r} not found", {"id": intent_id})
+        return self._intent(row)
+
+    def _require(self, c: sqlite3.Connection, intent_id: str, expected: PaymentIntentStatus, action: str) -> PaymentIntent:
+        intent = self._get(c, intent_id)
+        if intent.status != expected:
+            raise AshreError(
+                ErrorCode.CONFLICT,
+                f"cannot {action} a payment intent in status {intent.status.value!r} (needs {expected.value!r})",
+                {"id": intent_id, "status": intent.status.value, "action": action},
+            )
+        return intent
+
+    def _confirm(self, c: sqlite3.Connection, intent_id: str) -> PaymentIntent:
+        intent = self._require(c, intent_id, S.REQUIRES_CONFIRMATION, "confirm")
+        if intent.payer_id.endswith(DECLINE_SUFFIX):
+            return self._set(c, intent_id, S.FAILED, "card_declined")
+        if intent.method == "bank_transfer":
+            return self._set(c, intent_id, S.PROCESSING)
+        return self._set(c, intent_id, S.SUCCEEDED)
+
+    def _set(self, c: sqlite3.Connection, intent_id: str, status: PaymentIntentStatus,
+             reason: str | None = None) -> PaymentIntent:
+        c.execute(
+            "UPDATE payment_intents SET status = ?, failure_reason = ?, updated_at = ? WHERE id = ?",
+            (status.value, reason, self._now(), intent_id),
+        )
+        return self._get(c, intent_id)
+
+
+def _same_request(intent: PaymentIntent, req: PaymentIntentCreate) -> bool:
+    return (
+        intent.amount_minor == req.amount_minor
+        and intent.currency == req.currency
+        and intent.destination == req.destination
+        and intent.method == req.method
+        and intent.payer_id == req.payer_id
+        and intent.metadata == req.metadata
+    )
