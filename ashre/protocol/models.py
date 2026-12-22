@@ -42,6 +42,8 @@ def _upper(v: Any) -> Any:
 
 
 def _check_iso(v: str) -> str:
+    if not isinstance(v, str) or not v.endswith("Z"):
+        raise ValueError("timestamps must be ISO-8601 UTC ending in 'Z', e.g. 2027-01-15T10:00:00.000Z")
     parse_iso(v)
     return v
 
@@ -76,12 +78,22 @@ def _check_slug(v: str) -> str:
 
 def _check_http_url(v: str) -> str:
     u = urlparse(v)
-    if u.scheme not in ("http", "https") or not u.netloc:
+    if u.scheme not in ("http", "https") or not u.hostname:
         raise ValueError("must be an absolute http(s) URL")
+    if u.username is not None or u.password is not None:
+        raise ValueError("URLs must not contain credentials (user:pass@)")
     return v
 
 
+def _filter_money_before(v: Any) -> Any:
+    if v is None:
+        return v
+    return _money.format_amount(_money.parse_filter_amount(v))
+
+
 Money = Annotated[str, BeforeValidator(_money_before)]
+FilterMoney = Annotated[str, BeforeValidator(_filter_money_before)]
+"""Search-filter amounts: like ``Money`` but also accepts JSON numbers (rounded to cents)."""
 Timestamp = Annotated[str, AfterValidator(_check_iso)]
 VendorId = Annotated[str, AfterValidator(_check_vendor_id)]
 Sku = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_sku)]
@@ -115,10 +127,23 @@ class Signature(Model):
 
 
 class Jwk(Model):
+    """Public Ed25519 key. Private material (``d``) is refused; ``kid`` must match ``x``."""
+
     kty: Literal["OKP"] = "OKP"
     crv: Literal["Ed25519"] = "Ed25519"
     x: str
     kid: str
+
+    @model_validator(mode="after")
+    def _public_and_consistent(self) -> "Jwk":
+        from .crypto import public_key_from_jwk  # local import: crypto does not import models
+        from .errors import SignatureInvalid
+
+        try:
+            public_key_from_jwk(self.model_dump(mode="json"))
+        except SignatureInvalid as exc:
+            raise ValueError(str(exc)) from exc
+        return self
 
 
 # --------------------------------------------------------------------------- vendor manifest
@@ -188,6 +213,7 @@ class VendorManifest(Model):
     contact_email: str | None = None
     homepage: str | None = None
     verified: bool = False
+    """Informational only: set by the registry in its records; ignored on input."""
 
     @model_validator(mode="after")
     def _consistency(self) -> "VendorManifest":
@@ -213,14 +239,24 @@ class VendorManifest(Model):
 
 class ChallengeRequest(Params):
     nonce: str = Field(min_length=16, max_length=128)
+    audience: str | None = Field(default=None, max_length=200)
+    """Identifies the registry asking (e.g. its base URL); echoed in the signed response."""
 
 
 class ChallengeResponse(Model):
-    """Signed by the vendor key to prove key possession during registry verification."""
+    """Signed by the vendor key to prove key possession during registry verification.
 
+    ``mcp_endpoint`` comes from the vendor's **own configuration**, never from the request: a
+    registry rejects responses whose endpoint differs from the one being verified, which defeats an
+    attacker who relays the challenge to the genuine vendor (R0-01).
+    """
+
+    object: Literal["challenge_response"] = "challenge_response"
     vendor_id: str
     nonce: str
     purpose: Literal["ashre-registry-verification"] = "ashre-registry-verification"
+    mcp_endpoint: str
+    audience: str | None = None
     signed_at: Timestamp
     signature: Signature | None = None
 
@@ -368,8 +404,8 @@ class AccessGrant(Model):
 class SearchParams(Params):
     query: str | None = Field(default=None, max_length=200)
     category: str | None = Field(default=None, max_length=64)
-    min_price: Money | None = None
-    max_price: Money | None = None
+    min_price: FilterMoney | None = None
+    max_price: FilterMoney | None = None
     in_stock: bool = False
     include_deprecated: bool = False
     ships_to: Country | None = None
@@ -408,9 +444,12 @@ class CatalogChangesParams(Params):
 
 
 class ChangeFeed(Model):
+    """Events with ``version > from_version`` in ascending order (see PLAN §4.8 for exact rules)."""
+
     from_version: int
     to_version: int
     current_version: int
+    oldest_retained_version: int = 0
     events: list[CatalogEvent]
     has_more: bool
     resync_required: bool = False
@@ -428,29 +467,55 @@ class CreateQuoteParams(Params):
 
 
 class QuoteLine(Model):
+    """One quoted line. Invariants: ``line_total = quantity × unit_price``; ``line_discount`` is the
+    volume discount on this line (half-up to cents)."""
+
     sku: str
     name: str
     quantity: int
     unit_price: Money
     line_total: Money
+    line_discount: Money = "0.00"
     product_version: int
     status: ProductStatus
+    replaced_by: str | None = None
+    sunset_at: Timestamp | None = None
     notice: str | None = None
 
 
+class QuoteIssueReason(StrEnum):
+    NOT_FOUND = "not_found"
+    NOT_PURCHASABLE = "not_purchasable"
+    INSUFFICIENT_STOCK = "insufficient_stock"
+    SHIPS_TO_UNSUPPORTED = "ships_to_unsupported"
+    QUANTITY_LIMIT = "quantity_limit"
+
+
 class QuoteLineIssue(Model):
-    """Why one requested line could not be quoted (``quote_rejected`` details)."""
+    """Why one requested line could not be quoted."""
 
     sku: str
-    reason: str
+    reason: QuoteIssueReason
     message: str
+    available: int | None = None
     replaced_by: str | None = None
     alternatives: list[str] = Field(default_factory=list)
 
 
-class Quote(Model):
-    """A signed, price-locked offer. Prices hold until ``expires_at``."""
+class QuoteRejection(Model):
+    """``details`` of a ``quote_rejected`` error: one entry per line that could not be quoted."""
 
+    lines: list[QuoteLineIssue]
+
+
+class Quote(Model):
+    """A signed, price-locked offer. Prices hold until ``expires_at``.
+
+    Invariants: ``subtotal = Σ line_total``; ``discount = Σ line_discount``;
+    ``total = subtotal − discount + shipping``.
+    """
+
+    object: Literal["quote"] = "quote"
     quote_id: str
     vendor_id: str
     catalog_version: int
@@ -528,6 +593,7 @@ class StatusChange(Model):
 class Receipt(Model):
     """Signed proof of a paid order."""
 
+    object: Literal["receipt"] = "receipt"
     receipt_id: str
     order_id: str
     vendor_id: str
@@ -564,16 +630,26 @@ class Order(Model):
     receipt: Receipt | None = None
     tracking_number: str | None = None
     status_history: list[StatusChange] = Field(default_factory=list)
+    order_token: str | None = None
+    """Secret capability returned by ``checkout``; required by ``order_status`` (which is free)."""
 
 
 class OrderStatusParams(Params):
     order_id: str = Field(min_length=1, max_length=64)
+    order_token: str = Field(min_length=16, max_length=128)
 
 
 class OrderCallback(Model):
-    """Pushed by the vendor to a checkout's ``callback_url``; signed with the vendor key."""
+    """Pushed by the vendor to a checkout's ``callback_url``; signed with the vendor key.
 
+    ``sequence`` increases by one per status change of the order; receivers ignore callbacks whose
+    sequence is not greater than the last applied one (replay protection, R0-11).
+    """
+
+    object: Literal["order_callback"] = "order_callback"
     event: Literal["order.status_changed"] = "order.status_changed"
+    event_id: str
+    sequence: int = Field(ge=1)
     order_id: str
     vendor_id: str
     status: OrderStatus
@@ -630,6 +706,8 @@ class VendorRecord(Model):
 
 class DiscoverResult(Model):
     count: int
+    total: int | None = None
+    """Matches before ``limit`` was applied."""
     vendors: list[VendorRecord]
 
 

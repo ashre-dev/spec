@@ -16,6 +16,7 @@ agent-to-agent conversation.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import itertools
 import time
@@ -23,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Awaitable, Callable, TypeVar
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..protocol.clock import SystemClock, utc_iso
 from ..protocol.errors import JsonRpcCode
@@ -99,6 +100,23 @@ class ToolError(McpError):
 
 WireCallback = Callable[[WireRecord], Any | Awaitable[Any]]
 
+REDACT_KEYS = frozenset({"access_token", "order_token"})
+
+
+def redact(obj: Any) -> Any:
+    """Copy of ``obj`` with bearer secrets masked (``at_…ab12``) for wire logs shown in GUIs."""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k in REDACT_KEYS and isinstance(v, str) and v:
+                out[k] = f"{v[:3]}…{v[-4:]}" if len(v) > 10 else "…"
+            else:
+                out[k] = redact(v)
+        return out
+    if isinstance(obj, list):
+        return [redact(v) for v in obj]
+    return obj
+
 
 class McpClient:
     """Async client for one vendor MCP endpoint."""
@@ -114,6 +132,7 @@ class McpClient:
         on_wire: WireCallback | None = None,
         timeout: float = 20.0,
         clock: Any = None,
+        redact_wire: bool = True,
     ) -> None:
         self.endpoint = endpoint
         self.http = http
@@ -123,7 +142,9 @@ class McpClient:
         self.on_wire = on_wire
         self.timeout = timeout
         self.clock = clock or SystemClock()
+        self.redact_wire = redact_wire
         self.session_id: str | None = None
+        self.initialized = False
         self.server_info: dict[str, Any] = {}
         self.protocol_version: str | None = None
         self._ids = itertools.count(1)
@@ -143,6 +164,7 @@ class McpClient:
         )
         self.server_info = result.get("serverInfo", {})
         self.protocol_version = result.get("protocolVersion")
+        self.initialized = True
         await self._notify("notifications/initialized")
         return result
 
@@ -159,7 +181,7 @@ class McpClient:
         Raises ``PaymentRequired`` (HTTP 402), ``ToolError`` (``isError``), ``McpProtocolError``
         (JSON-RPC error) or ``McpTransportError``.
         """
-        if self.session_id is None:
+        if not self.initialized:
             await self.initialize()
         result = await self._rpc("tools/call", {"name": tool, "arguments": arguments or {}}, tool=tool)
         payload = result.get("structuredContent")
@@ -185,6 +207,7 @@ class McpClient:
             except httpx.HTTPError:
                 pass
             self.session_id = None
+        self.initialized = False
 
     # ----------------------------------------------------------------- internals
 
@@ -203,6 +226,10 @@ class McpClient:
     async def _emit(self, record: WireRecord) -> None:
         if self.on_wire is None:
             return
+        if self.redact_wire:
+            record = copy.copy(record)
+            record.request = redact(record.request)
+            record.response = redact(record.response) if record.response is not None else None
         out = self.on_wire(record)
         if inspect.isawaitable(out):
             await out
@@ -240,12 +267,18 @@ class McpClient:
 
         if not isinstance(data, dict):
             raise McpTransportError(self.endpoint, f"non-JSON response (HTTP {resp.status_code})", resp.status_code)
+        if data.get("id") is not None and data.get("id") != body["id"]:
+            raise McpTransportError(self.endpoint, "response id does not match request id", resp.status_code)
 
         err = data.get("error")
         if err:
             code = int(err.get("code", JsonRpcCode.INTERNAL_ERROR))
             if resp.status_code == 402 or code == JsonRpcCode.PAYMENT_REQUIRED:
-                raise PaymentRequired(tool or method, PaymentChallenge.model_validate(err.get("data") or {}))
+                try:
+                    challenge = PaymentChallenge.model_validate(err.get("data") or {})
+                except ValidationError as exc:
+                    raise McpProtocolError(code, "malformed payment challenge", err.get("data"), resp.status_code) from exc
+                raise PaymentRequired(tool or method, challenge)
             if code == JsonRpcCode.SESSION_NOT_FOUND and _retry and method != "initialize":
                 await self.initialize()
                 return await self._rpc(method, params, tool=tool, _retry=False)
