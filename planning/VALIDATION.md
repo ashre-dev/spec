@@ -9,7 +9,7 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 | M0 Plan | `v0.2-m0-plan` | 19e87e8 | 85 / 0 | — | Legacy suite baseline |
 | M1 Protocol core | `v0.2-m1-protocol-core` | 24508ae | 152 / 67 | R0 done | Signing, tamper, MCP 402, payment contract |
 | M1.1 Contracts (R0) | `v0.2-m1.1-contracts-r0` | 536d270 | 180 / 28 | R0 fixes | 2 blockers + 11 majors fixed |
-| M2 Vendor | | | | | |
+| M2 Vendor | `v0.2-m2-vendor` | a713560 | 910 / 222 | R1 running | Kestrel boots from seed (121 SKUs); search median ~0.4 ms at 600 SKUs |
 | M3 Payments | `v0.2-m3-payments` | 1354440 | 368 / 107 | R1 (wave 2) | PSP + Stripe pass shared payment contract |
 | M4 Registry | `v0.2-m4-registry` | 1354440 | 368 / 81 | R1 (wave 2) | Relay-attack tests, pending manifests |
 | M5 Buyer | | | | | |

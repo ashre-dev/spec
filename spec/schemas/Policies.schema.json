@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Policies.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "quote_ttl_seconds": {
+      "default": 900,
+      "maximum": 86400,
+      "minimum": 30,
+      "title": "Quote Ttl Seconds",
+      "type": "integer"
+    },
+    "reservation_ttl_seconds": {
+      "default": 600,
+      "maximum": 86400,
+      "minimum": 30,
+      "title": "Reservation Ttl Seconds",
+      "type": "integer"
+    },
+    "deprecation_notice_days": {
+      "default": 30,
+      "maximum": 3650,
+      "minimum": 0,
+      "title": "Deprecation Notice Days",
+      "type": "integer"
+    },
+    "feed_retention_events": {
+      "default": 5000,
+      "minimum": 10,
+      "title": "Feed Retention Events",
+      "type": "integer"
+    },
+    "max_quote_lines": {
+      "default": 50,
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Max Quote Lines",
+      "type": "integer"
+    },
+    "max_quantity_per_line": {
+      "default": 1000,
+      "minimum": 1,
+      "title": "Max Quantity Per Line",
+      "type": "integer"
+    },
+    "returns": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Returns"
+    }
+  },
+  "title": "Policies",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

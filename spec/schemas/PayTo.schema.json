@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/PayTo.schema.json",
+  "additionalProperties": true,
+  "description": "Payment destination stamped into challenges and quotes.",
+  "properties": {
+    "provider": {
+      "title": "Provider",
+      "type": "string"
+    },
+    "account_id": {
+      "title": "Account Id",
+      "type": "string"
+    },
+    "psp_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Psp Url"
+    }
+  },
+  "required": [
+    "provider",
+    "account_id"
+  ],
+  "title": "PayTo",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

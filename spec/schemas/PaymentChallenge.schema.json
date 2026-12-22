@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/PaymentChallenge.schema.json",
+  "$defs": {
+    "PayTo": {
+      "additionalProperties": true,
+      "description": "Payment destination stamped into challenges and quotes.",
+      "properties": {
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "psp_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Psp Url"
+        }
+      },
+      "required": [
+        "provider",
+        "account_id"
+      ],
+      "title": "PayTo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Body (``error.data``) of an HTTP 402 response from a gated tool.",
+  "properties": {
+    "error": {
+      "const": "payment_required",
+      "default": "payment_required",
+      "title": "Error",
+      "type": "string"
+    },
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "purpose": {
+      "const": "access",
+      "default": "access",
+      "title": "Purpose",
+      "type": "string"
+    },
+    "price": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Price",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "pay_to": {
+      "$ref": "#/$defs/PayTo"
+    },
+    "methods": {
+      "items": {
+        "enum": [
+          "card",
+          "upi",
+          "bank_transfer"
+        ],
+        "type": "string"
+      },
+      "title": "Methods",
+      "type": "array"
+    },
+    "redeem_tool": {
+      "default": "redeem_access",
+      "title": "Redeem Tool",
+      "type": "string"
+    },
+    "token_ttl_seconds": {
+      "title": "Token Ttl Seconds",
+      "type": "integer"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vendor_id",
+    "price",
+    "currency",
+    "pay_to",
+    "methods",
+    "token_ttl_seconds"
+  ],
+  "title": "PaymentChallenge",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/OrderStatus.schema.json",
+  "enum": [
+    "pending_payment",
+    "confirmed",
+    "packed",
+    "shipped",
+    "delivered",
+    "cancelled"
+  ],
+  "title": "OrderStatus",
+  "type": "string",
+  "x-ashre-kind": "enum",
+  "x-ashre-signed": false
+}

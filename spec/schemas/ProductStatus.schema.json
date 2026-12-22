@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ProductStatus.schema.json",
+  "enum": [
+    "active",
+    "deprecated",
+    "discontinued"
+  ],
+  "title": "ProductStatus",
+  "type": "string",
+  "x-ashre-kind": "enum",
+  "x-ashre-signed": false
+}

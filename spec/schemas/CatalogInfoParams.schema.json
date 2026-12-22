@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CatalogInfoParams.schema.json",
+  "additionalProperties": false,
+  "properties": {},
+  "title": "CatalogInfoParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/PaymentIntent.schema.json",
+  "$defs": {
+    "PaymentIntentStatus": {
+      "enum": [
+        "requires_confirmation",
+        "processing",
+        "succeeded",
+        "failed",
+        "refunded"
+      ],
+      "title": "PaymentIntentStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "amount_minor": {
+      "title": "Amount Minor",
+      "type": "integer"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "destination": {
+      "title": "Destination",
+      "type": "string"
+    },
+    "method": {
+      "enum": [
+        "card",
+        "upi",
+        "bank_transfer"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "payer_id": {
+      "title": "Payer Id",
+      "type": "string"
+    },
+    "metadata": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Metadata",
+      "type": "object"
+    },
+    "status": {
+      "$ref": "#/$defs/PaymentIntentStatus"
+    },
+    "created_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "title": "Created At",
+      "type": "string"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "title": "Updated At",
+      "type": "string"
+    },
+    "failure_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Failure Reason"
+    }
+  },
+  "required": [
+    "id",
+    "amount_minor",
+    "currency",
+    "destination",
+    "method",
+    "payer_id",
+    "status",
+    "created_at",
+    "updated_at"
+  ],
+  "title": "PaymentIntent",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

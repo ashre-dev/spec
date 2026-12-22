@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CheckoutParams.schema.json",
+  "$defs": {
+    "ShippingAddress": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "line1": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Line1",
+          "type": "string"
+        },
+        "line2": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line2"
+        },
+        "city": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "City",
+          "type": "string"
+        },
+        "postal_code": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Postal Code",
+          "type": "string"
+        },
+        "country": {
+          "pattern": "^[A-Z]{2}$",
+          "title": "Country",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "line1",
+        "city",
+        "postal_code",
+        "country"
+      ],
+      "title": "ShippingAddress",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "quote_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Quote Id",
+      "type": "string"
+    },
+    "reservation_id": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reservation Id"
+    },
+    "payment_reference": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Payment Reference",
+      "type": "string"
+    },
+    "shipping": {
+      "$ref": "#/$defs/ShippingAddress"
+    },
+    "idempotency_key": {
+      "maxLength": 128,
+      "minLength": 8,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "callback_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Callback Url"
+    }
+  },
+  "required": [
+    "quote_id",
+    "payment_reference",
+    "shipping",
+    "idempotency_key"
+  ],
+  "title": "CheckoutParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema, field_validator, model_validator
 
 from . import money as _money
 from .clock import parse_iso
@@ -91,15 +91,29 @@ def _filter_money_before(v: Any) -> Any:
     return _money.format_amount(_money.parse_filter_amount(v))
 
 
-Money = Annotated[str, BeforeValidator(_money_before)]
-FilterMoney = Annotated[str, BeforeValidator(_filter_money_before)]
+# JSON Schema annotations describe the canonical wire form (what conformant peers send), so the exported
+# schemas and MCP inputSchemas carry real patterns. Validation stays as implemented by the validators.
+MONEY_PATTERN = r"^[0-9]{1,12}\.[0-9]{2}$"
+TIMESTAMP_PATTERN = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$"
+
+Money = Annotated[str, BeforeValidator(_money_before),
+                  WithJsonSchema({"type": "string", "pattern": MONEY_PATTERN, "examples": ["18.00"]})]
+FilterMoney = Annotated[str, BeforeValidator(_filter_money_before),
+                        WithJsonSchema({"anyOf": [{"type": "string", "pattern": r"^[0-9]{1,12}(\.[0-9]{1,2})?$"},
+                                                  {"type": "number", "minimum": 0}]})]
 """Search-filter amounts: like ``Money`` but also accepts JSON numbers (rounded to cents)."""
-Timestamp = Annotated[str, AfterValidator(_check_iso)]
-VendorId = Annotated[str, AfterValidator(_check_vendor_id)]
-Sku = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_sku)]
-Country = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_country)]
-Currency = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_currency)]
-Slug = Annotated[str, AfterValidator(_check_slug)]
+Timestamp = Annotated[str, AfterValidator(_check_iso),
+                      WithJsonSchema({"type": "string", "format": "date-time", "pattern": TIMESTAMP_PATTERN})]
+VendorId = Annotated[str, AfterValidator(_check_vendor_id),
+                     WithJsonSchema({"type": "string", "pattern": VENDOR_ID_RE.pattern, "maxLength": 64})]
+Sku = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_sku),
+                WithJsonSchema({"type": "string", "pattern": SKU_RE.pattern})]
+Country = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_country),
+                    WithJsonSchema({"type": "string", "pattern": COUNTRY_RE.pattern})]
+Currency = Annotated[str, BeforeValidator(_upper), AfterValidator(_check_currency),
+                     WithJsonSchema({"type": "string", "enum": sorted(_money.SUPPORTED_CURRENCIES)})]
+Slug = Annotated[str, AfterValidator(_check_slug),
+                 WithJsonSchema({"type": "string", "pattern": SLUG_RE.pattern, "maxLength": 64})]
 HttpUrl = Annotated[str, AfterValidator(_check_http_url)]
 AttributeValue = str | int | float | bool
 PaymentMethod = Literal["card", "upi", "bank_transfer"]

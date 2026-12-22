@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CatalogStats.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "minimum": 0,
+      "title": "Version",
+      "type": "integer"
+    },
+    "product_count": {
+      "minimum": 0,
+      "title": "Product Count",
+      "type": "integer"
+    },
+    "active_count": {
+      "minimum": 0,
+      "title": "Active Count",
+      "type": "integer"
+    },
+    "deprecated_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Deprecated Count",
+      "type": "integer"
+    },
+    "discontinued_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Discontinued Count",
+      "type": "integer"
+    },
+    "digest": {
+      "title": "Digest",
+      "type": "string"
+    },
+    "updated_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Updated At"
+    }
+  },
+  "required": [
+    "version",
+    "product_count",
+    "active_count",
+    "digest"
+  ],
+  "title": "CatalogStats",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}
