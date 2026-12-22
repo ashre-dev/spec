@@ -199,3 +199,27 @@ async def make_harness(clock: FrozenClock):
     yield factory
     for harness in created:
         await harness.close()
+
+
+def seed_harness(vendor_id: str, clock: FrozenClock, **overrides: Any) -> Harness:
+    """A harness over a real seed catalog (``voltline-components``, ``kestrel-outdoor``)."""
+    config = VendorConfig.from_seed(vendor_id, f"http://{vendor_id}.test", admin_key=ADMIN_KEY)
+    if overrides:
+        config = config.model_copy(update=overrides)
+    return Harness(config, clock)
+
+
+@pytest.fixture
+async def voltline(clock: FrozenClock):
+    """Voltline Components booted from its generator (~606 SKUs)."""
+    harness = seed_harness("voltline-components", clock)
+    yield harness
+    await harness.close()
+
+
+@pytest.fixture
+async def kestrel(clock: FrozenClock):
+    """Kestrel Outdoor booted from its JSON seed (~121 SKUs)."""
+    harness = seed_harness("kestrel-outdoor", clock)
+    yield harness
+    await harness.close()

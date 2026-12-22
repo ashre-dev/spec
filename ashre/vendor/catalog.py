@@ -361,28 +361,30 @@ class Catalog:
 
     def admin_list(self, q: str | None, status: str | None, category: str | None, page: int,
                    page_size: int) -> dict[str, Any]:
-        """Back-office listing over every status; relevance order with ``q``, else SKU order."""
+        """Back-office listing over every status, always in SKU order (console-ux §12.7).
+
+        ``q`` keeps products whose SKU contains it (case-insensitive) or that match **every**
+        query term (name, tags, brand, description, attributes, SKU); a ``q`` without usable
+        terms (only stopwords) filters nothing.
+        """
         with self.lock:
             now = self.clock.now()
             holds = self.holds(now)
-            scores = self._index.score(q) if q else None
-            hits: list[tuple[float, str]] = []
+            matching = self._index.matches_all(q) if q else None
+            needle = q.strip().upper() if q else ""
+            hits: list[str] = []
             for sku in self._skus:
                 row = self._rows[sku]
                 if status and row["status"] != status:
                     continue
                 if category and row["category"] != category:
                     continue
-                score = 0.0
-                if scores is not None:
-                    score = scores.get(sku, 0.0)
-                    if not score:
-                        continue
-                hits.append((-score, sku))
-            hits.sort()
+                if matching is not None and sku not in matching and needle not in sku:
+                    continue
+                hits.append(sku)
             start = (page - 1) * page_size
             items = [self.to_product(self._rows[s], holds, now).model_dump(mode="json")
-                     for _, s in hits[start:start + page_size]]
+                     for s in hits[start:start + page_size]]
             return {"total": len(hits), "page": page, "page_size": page_size, "catalog_version": self.version(),
                     "items": items}
 
@@ -431,6 +433,13 @@ class Catalog:
         if oldest > 1:
             self.store.events_prune(oldest)
             self.store.meta_set("oldest_retained_version", str(oldest))
+
+    def prune(self) -> int:
+        """Apply the current ``feed_retention_events`` policy now; returns ``oldest_retained_version``."""
+        with self.lock:
+            with self.store.tx():
+                self._prune(self.version())
+            return self.oldest_retained_version()
 
     def _record(self, before: dict[str, Any] | None, after: dict[str, Any], etype: EventType,
                 changes: dict[str, list[Any]]) -> dict[str, Any]:

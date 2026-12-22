@@ -69,21 +69,23 @@ async def test_deprecated_can_be_discontinued_and_keeps_its_successor(h):
     assert p.status == "discontinued" and p.replaced_by == "JKT-SHELL-02"
 
 
-@pytest.mark.parametrize("target", ["JKT-SHELL-01", "NO-SUCH-SKU", "JKT-DOWN-01"])
-async def test_replaced_by_must_exist_differ_from_itself_and_not_be_discontinued(h, target):
+@pytest.mark.parametrize("target, code", [("JKT-SHELL-01", ErrorCode.INVALID_REQUEST),
+                                          ("NO-SUCH-SKU", ErrorCode.INVALID_REQUEST),
+                                          ("JKT-DOWN-01", ErrorCode.CONFLICT)])
+async def test_replaced_by_must_exist_differ_from_itself_and_not_be_discontinued(h, target, code):
     h.catalog.discontinue("JKT-DOWN-01")
-    assert code_of(h.catalog.deprecate, "JKT-SHELL-01", replaced_by=target) == ErrorCode.INVALID_REQUEST
-    assert code_of(h.catalog.discontinue, "JKT-SHELL-01", replaced_by=target) == ErrorCode.INVALID_REQUEST
+    assert code_of(h.catalog.deprecate, "JKT-SHELL-01", replaced_by=target) == code
+    assert code_of(h.catalog.discontinue, "JKT-SHELL-01", replaced_by=target) == code
     assert h.catalog.get_product("JKT-SHELL-01").status == "active"
 
 
 async def test_replaced_by_cycle_is_rejected(h):
     h.catalog.deprecate("JKT-SHELL-01", replaced_by="JKT-SHELL-02")
-    assert code_of(h.catalog.deprecate, "JKT-SHELL-02", replaced_by="JKT-SHELL-01") == ErrorCode.INVALID_REQUEST
+    assert code_of(h.catalog.deprecate, "JKT-SHELL-02", replaced_by="JKT-SHELL-01") == ErrorCode.CONFLICT
     h.catalog.deprecate("JKT-SHELL-02", replaced_by="JKT-FLEECE-01")
     with pytest.raises(AshreError) as exc:
         h.catalog.deprecate("JKT-FLEECE-01", replaced_by="JKT-SHELL-01")
-    assert exc.value.code == ErrorCode.INVALID_REQUEST and "cycle" in exc.value.message
+    assert exc.value.code == ErrorCode.CONFLICT and "cycle" in exc.value.message
     assert h.catalog.get_product("JKT-FLEECE-01").status == "active"
 
 

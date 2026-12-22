@@ -82,11 +82,11 @@ async def test_admin_lifecycle_endpoints(h):
     assert resp.status_code == 200 and resp.json()["status"] == "deprecated"
     assert resp.json()["sunset_at"] == "2027-02-14T10:00:00.000Z"
     resp = await h.admin("POST", "/admin/products/JKT-SHELL-02/deprecate", json={"replaced_by": "JKT-SHELL-01"})
-    assert resp.status_code == 400  # cycle
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "conflict"  # cycle (console-ux §12.7)
     resp = await h.admin("POST", "/admin/products/JKT-SHELL-01/reactivate")
     assert resp.status_code == 200 and resp.json()["status"] == "active"
-    resp = await h.admin("POST", "/admin/products/JKT-SHELL-01/discontinue", json={"reason": "gone"})
-    assert resp.json()["status"] == "discontinued"
+    resp = await h.admin("POST", "/admin/products/JKT-SHELL-01/discontinue", json={"replaced_by": None, "note": "gone"})
+    assert resp.json()["status"] == "discontinued" and resp.json()["lifecycle_note"] == "gone"
     resp = await h.admin("POST", "/admin/products/JKT-SHELL-01/reactivate")
     assert resp.status_code == 409
     resp = await h.admin("POST", "/admin/products/JKT-SHELL-02/deprecate",
@@ -236,12 +236,15 @@ async def test_admin_stats(h):
     h.catalog.discontinue("JKT-DOWN-01")
     stats = (await h.admin("GET", "/admin/stats")).json()
     assert stats["vendor_id"] == h.config.vendor_id
+    assert stats["catalog"] == h.catalog.stats().model_dump(mode="json")  # a CatalogStats
     assert stats["catalog"]["product_count"] == 14
-    assert stats["catalog"]["by_status"] == {"active": 12, "deprecated": 1, "discontinued": 1}
+    assert (stats["catalog"]["active_count"], stats["catalog"]["deprecated_count"],
+            stats["catalog"]["discontinued_count"]) == (12, 1, 1)
     assert stats["catalog"]["version"] == h.catalog.version() and stats["catalog"]["digest"] == h.catalog.digest()
-    assert stats["orders"]["by_status"]["confirmed"] == 1 and stats["orders"]["by_status"]["pending_payment"] == 1
-    assert stats["orders"]["total"] == 2
-    assert stats["revenue"] == {"currency": "EUR", "amount": "104.90"}  # only paid orders count
+    assert stats["orders"] == {"count": 2, "by_status": {"confirmed": 1, "pending_payment": 1}}
+    assert stats["revenue"] == {"total": "104.90", "currency": "EUR"}  # only paid orders count
+    assert stats["policies"] == h.config.policies.model_dump(mode="json")
     assert stats["inventory"]["units_held"] == 1 and stats["inventory"]["active_reservations"] == 1
     assert stats["inventory"]["out_of_stock"] == 1  # JKT-RAIN-01
+    assert stats["feed"]["oldest_retained_version"] == 1
     assert stats["access"]["active_tokens"] == 0

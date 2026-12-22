@@ -1,7 +1,15 @@
 """Merchant back-office REST API (PLAN §4.11), guarded by the ``X-Admin-Key`` header.
 
+Request and response shapes follow console-ux §12.7 (the console proxies these endpoints):
+paged ``{"total", "page", "page_size", "items"}`` listings in SKU order, lifecycle bodies with
+``note`` (``reason`` is accepted as an alias), ``{"stock": n}`` stock edits (``set``/``delta``
+also accepted), ``{"order", "callback"}`` from order status changes, the ``stats`` dashboard and
+``POST /admin/scenarios/{name}`` with ``dry_run``.
+
 Errors use the REST shape ``{"error": {"code", "message", "details"}}`` with the HTTP status of
-the ``AshreError`` code (see ``ashre.vendor.app.install_error_handlers``).
+the ``AshreError`` code (see ``ashre.vendor.app.install_error_handlers``): ``400 invalid_request``,
+``404 not_found``, ``409 conflict`` for lifecycle violations (``replaced_by`` cycle, reactivating
+a tombstone).
 """
 
 from __future__ import annotations
@@ -17,6 +25,7 @@ from ..protocol.errors import AshreError, ErrorCode
 from ..protocol.models import (
     AttributeValue,
     Country,
+    Currency,
     Money,
     OrderStatus,
     Params,
@@ -28,6 +37,7 @@ from ..protocol.models import (
 )
 from ..seed.models import RefreshPlan
 from .catalog import validation_details
+from .scenarios import run_scenario
 from .service import VendorService
 
 
@@ -40,6 +50,7 @@ class ProductPatch(Params):
     tags: list[str] | None = Field(default=None, max_length=30)
     brand: str | None = Field(default=None, max_length=80)
     price: Money | None = None
+    currency: Currency | None = None
     attributes: dict[str, AttributeValue] | None = None
     ships_to: list[Country] | None = None
     family: str | None = Field(default=None, max_length=80)
@@ -53,38 +64,70 @@ class ProductPatch(Params):
     def changes(self) -> dict[str, Any]:
         """Explicitly set fields. ``null`` clears nullable fields (brand, family, ships_to)."""
         out = self.model_dump(mode="json", exclude_unset=True)
-        for required in ("name", "category", "price", "description", "tags", "attributes", "stock"):
+        for required in ("name", "category", "price", "currency", "description", "tags", "attributes", "stock"):
             if required in out and out[required] is None:
                 raise AshreError(ErrorCode.INVALID_REQUEST, f"{required} cannot be null", {"field": required})
         return out
 
 
-class DeprecateBody(Params):
+class _NoteBody(Params):
+    """``note`` is shown to buyers as the lifecycle note; ``reason`` is accepted as an alias."""
+
+    note: str | None = Field(default=None, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @property
+    def text(self) -> str | None:
+        return self.note if self.note is not None else self.reason
+
+
+class DeprecateBody(_NoteBody):
     replaced_by: Sku | None = None
     sunset_at: Timestamp | None = None
-    reason: str | None = Field(default=None, max_length=500)
 
 
-class DiscontinueBody(Params):
+class DiscontinueBody(_NoteBody):
     replaced_by: Sku | None = None
-    reason: str | None = Field(default=None, max_length=500)
 
 
-class ReactivateBody(Params):
-    reason: str | None = Field(default=None, max_length=500)
+class ReactivateBody(_NoteBody):
+    pass
 
 
 class StockBody(Params):
-    """``{"set": n}`` (absolute) or ``{"delta": n}`` (relative)."""
+    """``{"stock": n}`` or ``{"set": n}`` (absolute) or ``{"delta": n}`` (relative); exactly one."""
 
+    stock: int | None = Field(default=None, ge=0)
     set_to: int | None = Field(default=None, alias="set", ge=0)
     delta: int | None = None
 
     @model_validator(mode="after")
     def _exactly_one(self) -> "StockBody":
-        if (self.set_to is None) == (self.delta is None):
-            raise ValueError("give exactly one of 'set' or 'delta'")
+        if sum(v is not None for v in (self.stock, self.set_to, self.delta)) != 1:
+            raise ValueError("give exactly one of 'stock', 'set' or 'delta'")
         return self
+
+    @property
+    def absolute(self) -> int | None:
+        return self.stock if self.stock is not None else self.set_to
+
+
+class ScenarioBody(Params):
+    """``{"dry_run": true}`` reports the plan without changing anything."""
+
+    dry_run: bool = False
+
+
+class PoliciesPatch(Params):
+    """Runtime policy changes (e.g. a shorter ``feed_retention_events``)."""
+
+    quote_ttl_seconds: int | None = None
+    reservation_ttl_seconds: int | None = None
+    deprecation_notice_days: int | None = None
+    feed_retention_events: int | None = None
+    max_quote_lines: int | None = None
+    max_quantity_per_line: int | None = None
+    returns: str | None = None
 
 
 class OrderStatusBody(Params):
@@ -133,21 +176,21 @@ def admin_router(service: VendorService) -> APIRouter:
     async def deprecate(sku: str, body: DeprecateBody | None = Body(default=None)) -> dict[str, Any]:
         body = body or DeprecateBody()
         return cat.deprecate(sku.upper(), replaced_by=body.replaced_by, sunset_at=body.sunset_at,
-                             reason=body.reason).model_dump(mode="json")
+                             reason=body.text).model_dump(mode="json")
 
     @r.post("/products/{sku}/discontinue")
     async def discontinue(sku: str, body: DiscontinueBody | None = Body(default=None)) -> dict[str, Any]:
         body = body or DiscontinueBody()
-        return cat.discontinue(sku.upper(), replaced_by=body.replaced_by, reason=body.reason).model_dump(mode="json")
+        return cat.discontinue(sku.upper(), replaced_by=body.replaced_by, reason=body.text).model_dump(mode="json")
 
     @r.post("/products/{sku}/reactivate")
     async def reactivate(sku: str, body: ReactivateBody | None = Body(default=None)) -> dict[str, Any]:
         body = body or ReactivateBody()
-        return cat.reactivate(sku.upper(), reason=body.reason).model_dump(mode="json")
+        return cat.reactivate(sku.upper(), reason=body.text).model_dump(mode="json")
 
     @r.post("/products/{sku}/stock")
     async def stock(sku: str, body: StockBody) -> dict[str, Any]:
-        return cat.set_stock(sku.upper(), set_to=body.set_to, delta=body.delta).model_dump(mode="json")
+        return cat.set_stock(sku.upper(), set_to=body.absolute, delta=body.delta).model_dump(mode="json")
 
     @r.post("/import")
     async def import_products(request: Request) -> dict[str, Any]:
@@ -174,6 +217,18 @@ def admin_router(service: VendorService) -> APIRouter:
             details = {"errors": validation_details(exc)} if isinstance(exc, ValidationError) else {}
             raise AshreError(ErrorCode.INVALID_REQUEST, "invalid refresh plan", details) from None
         return cat.apply_plan(plan)
+
+    @r.post("/scenarios/{name}")
+    async def scenario(name: str, body: ScenarioBody | None = Body(default=None)) -> dict[str, Any]:
+        return run_scenario(cat, name, dry_run=(body or ScenarioBody()).dry_run)
+
+    @r.get("/policies")
+    async def get_policies() -> dict[str, Any]:
+        return service.config.policies.model_dump(mode="json")
+
+    @r.patch("/policies")
+    async def patch_policies(body: PoliciesPatch) -> dict[str, Any]:
+        return service.update_policies(**body.model_dump(exclude_unset=True)).model_dump(mode="json")
 
     @r.post("/maintenance/sunset")
     async def sunset() -> dict[str, Any]:

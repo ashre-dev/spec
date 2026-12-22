@@ -44,7 +44,11 @@ def is_purchasable(row: Row, now: datetime) -> bool:
 
 
 def validate_replaced_by(sku: str, replaced_by: str, get: Lookup) -> None:
-    """Raise ``invalid_request`` unless ``replaced_by`` is a valid successor for ``sku``."""
+    """Raise unless ``replaced_by`` is a valid successor for ``sku``.
+
+    ``invalid_request`` for a self-reference or an unknown SKU; ``conflict`` for lifecycle
+    violations (a discontinued successor, or a replacement cycle), as the admin API reports them.
+    """
     if replaced_by == sku:
         raise AshreError(ErrorCode.INVALID_REQUEST, f"{sku} cannot replace itself",
                          {"sku": sku, "replaced_by": replaced_by})
@@ -53,13 +57,13 @@ def validate_replaced_by(sku: str, replaced_by: str, get: Lookup) -> None:
         raise AshreError(ErrorCode.INVALID_REQUEST, f"replaced_by {replaced_by} does not exist",
                          {"sku": sku, "replaced_by": replaced_by})
     if target["status"] == DISCONTINUED:
-        raise AshreError(ErrorCode.INVALID_REQUEST, f"replaced_by {replaced_by} is discontinued",
+        raise AshreError(ErrorCode.CONFLICT, f"replaced_by {replaced_by} is discontinued",
                          {"sku": sku, "replaced_by": replaced_by})
     seen: set[str] = set()
     cur: str | None = replaced_by
     while cur is not None and cur not in seen:
         if cur == sku:
-            raise AshreError(ErrorCode.INVALID_REQUEST,
+            raise AshreError(ErrorCode.CONFLICT,
                              f"replacing {sku} with {replaced_by} would create a replacement cycle",
                              {"sku": sku, "replaced_by": replaced_by})
         seen.add(cur)

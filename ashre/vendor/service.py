@@ -52,6 +52,7 @@ from ..protocol.models import (
     PaymentChallenge,
     PaymentIntent,
     PaymentIntentStatus,
+    Policies,
     ProductStatus,
     Quote,
     QuoteIssueReason,
@@ -706,7 +707,11 @@ class VendorService:
 
     async def set_order_status(self, order_id: str, status: OrderStatus, *, note: str | None = None,
                                tracking_number: str | None = None) -> dict[str, Any]:
-        """Merchant moves an order (packed/shipped/delivered/cancelled) and the buyer gets a signed callback."""
+        """Merchant moves an order (packed/shipped/delivered/cancelled) and the buyer gets a signed callback.
+
+        Returns ``{"order": Order, "callback": {attempted, delivered, http_status, sequence, error, ...}}``
+        (console-ux §12.7); ``attempted`` is false when the order has no callback URL.
+        """
         status = OrderStatus(status)
         with self.store.lock:
             with self.store.tx():
@@ -727,9 +732,10 @@ class VendorService:
                 self.store.order_update(body)
             if status == OrderStatus.CANCELLED:
                 self.catalog.refresh(ln["sku"] for ln in body["lines"])
-        delivery = None
         if row["callback_url"]:
             delivery = await self._deliver_callback(body, row["callback_url"])
+        else:
+            delivery = {"attempted": False, "delivered": False, "http_status": None, "sequence": None, "error": None}
         return {"order": _public_order(body), "callback": delivery}
 
     def _http_client(self) -> httpx.AsyncClient:
@@ -770,11 +776,14 @@ class VendorService:
             self.store.callback_insert(order["order_id"], url, order["status"], at, delivered, http_status, error)
         except Exception:  # recording must never break the admin action
             log.exception("could not record callback delivery for %s", order["order_id"])
-        return {"url": url, "status": order["status"], "at": at, "delivered": delivered, "http_status": http_status,
-                "error": error, "callback": body}
+        return {"attempted": True, "delivered": delivered, "http_status": http_status, "sequence": sequence,
+                "error": error, "event_id": callback.event_id, "url": url, "status": order["status"], "at": at,
+                "callback": body}
 
     def stats(self) -> dict[str, Any]:
-        """Merchant dashboard numbers: catalog, inventory, orders and revenue."""
+        """Merchant dashboard numbers (console-ux §12.7): ``catalog`` (``CatalogStats``), ``orders``
+        (``count`` and non-zero ``by_status``), ``revenue`` (paid orders), ``policies``; plus
+        ``feed``, ``lifecycle``, ``categories``, ``inventory`` and ``access`` details."""
         cat = self.catalog
         now = self.clock.now()
         with cat.lock:
@@ -785,24 +794,38 @@ class VendorService:
             units = sum(int(r["stock"]) for r in rows if r["status"] != lifecycle.DISCONTINUED)
             out_of_stock = sum(1 for r in rows if r["status"] != lifecycle.DISCONTINUED and cat.available(r, holds) <= 0)
             by_status = self.store.order_totals_by_status()
-            orders = {s.value: by_status.get(s.value, (0, []))[0] for s in OrderStatus}
+            orders = {s.value: by_status[s.value][0] for s in OrderStatus if by_status.get(s.value, (0, []))[0]}
             revenue = sum((Decimal(t) for s in PAID_STATUSES for t in by_status.get(s.value, (0, []))[1]), money.ZERO)
             return {
                 "vendor_id": self.config.vendor_id,
                 "name": self.config.name,
-                "catalog": {
-                    "version": stats.version, "digest": stats.digest, "updated_at": stats.updated_at,
-                    "product_count": stats.product_count,
-                    "by_status": {"active": stats.active_count, "deprecated": stats.deprecated_count,
-                                  "discontinued": stats.discontinued_count},
-                    "past_sunset": past_sunset,
-                    "categories": [c.model_dump() for c in cat.category_counts()],
-                    "events_retained": self.store.event_count(),
-                    "oldest_retained_version": cat.oldest_retained_version(),
-                },
+                "catalog": stats.model_dump(mode="json"),
+                "orders": {"count": sum(orders.values()), "by_status": orders},
+                "revenue": {"total": money.format_amount(revenue), "currency": self.config.currency},
+                "policies": self.config.policies.model_dump(mode="json"),
+                "feed": {"events_retained": self.store.event_count(),
+                         "oldest_retained_version": cat.oldest_retained_version()},
+                "lifecycle": {"past_sunset": past_sunset},
+                "categories": [c.model_dump() for c in cat.category_counts()],
                 "inventory": {"units_in_stock": units, "units_held": sum(holds.values()), "out_of_stock": out_of_stock,
                               "active_reservations": self.store.reservations_active_count(now.timestamp())},
-                "orders": {"total": sum(orders.values()), "by_status": orders},
-                "revenue": {"currency": self.config.currency, "amount": money.format_amount(revenue)},
                 "access": {"active_tokens": self.store.tokens_active(now.timestamp())},
             }
+
+    def update_policies(self, **changes: Any) -> Policies:
+        """Change lifecycle/commercial policies at runtime (e.g. shrink ``feed_retention_events``).
+
+        Validated as a whole ``Policies``; the manifest and ``catalog_info`` reflect the change at
+        once, and a smaller feed retention prunes old events immediately.
+        """
+        unknown = sorted(set(changes) - set(Policies.model_fields))
+        if unknown:
+            raise AshreError(ErrorCode.INVALID_REQUEST, f"unknown policies: {', '.join(unknown)}", {"fields": unknown})
+        try:
+            policies = Policies.model_validate({**self.config.policies.model_dump(), **changes})
+        except ValueError as exc:
+            raise AshreError(ErrorCode.INVALID_REQUEST, "invalid policies", {"error": str(exc)}) from None
+        with self.catalog.lock:
+            self.config.policies = policies
+            self.catalog.prune()
+        return policies
