@@ -88,14 +88,17 @@ class TrustStore:
         clock: Clock | None = None,
         ttl_seconds: float = 300,
         timeout: float = 10.0,
+        refresh_cooldown_seconds: float = 30,
     ) -> None:
         self.registry_url = registry_url.rstrip("/")
         self.http = http
         self.clock = clock or SystemClock()
         self.ttl = timedelta(seconds=ttl_seconds)
+        self.refresh_cooldown = timedelta(seconds=refresh_cooldown_seconds)
         self.timeout = timeout
         self._keys: dict[str, tuple[list[dict[str, Any]], datetime]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._forced: dict[str, datetime] = {}
         self.key_fetches = 0
         """How many times keys were fetched from the registry (observability and tests)."""
 
@@ -234,7 +237,12 @@ class TrustStore:
             sig = obj.get("signature")
             kid = sig.get("kid") if isinstance(sig, Mapping) else None
             if isinstance(kid, str) and kid.startswith(f"{vendor_id}#") and not any(k.get("kid") == kid for k in keys):
-                keys = await self.keys_for(vendor_id, refresh=True)  # possibly a rotated key
+                # Possibly a rotated key: refresh, but at most once per cooldown so objects with
+                # made-up kids cannot be used to hammer the registry.
+                last = self._forced.get(vendor_id)
+                if last is None or self.clock.now() - last >= self.refresh_cooldown:
+                    self._forced[vendor_id] = self.clock.now()
+                    keys = await self.keys_for(vendor_id, refresh=True)
             return keys
         except UntrustedVendor as exc:
             return VerificationResult(False, vendor_id, reason=exc.reason, code="untrusted_vendor")

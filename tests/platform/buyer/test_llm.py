@@ -133,11 +133,25 @@ async def test_parse_intent_or_rules_prefers_claude_when_it_answers():
     lambda: client(exc=RuntimeError("unexpected")),
 ], ids=["refusal", "max_tokens", "bad-json", "not-object", "bad-country", "bad-currency", "bad-money", "no-text",
         "connection", "timeout", "server-error", "bad-request", "unexpected"])
-async def test_every_failure_returns_none(make):
+async def test_every_intent_failure_returns_none(make):
     advisor = ClaudeAdvisor(make())
     assert await advisor.parse_intent("waterproof jacket") is None
+
+
+@pytest.mark.parametrize("make", [
+    lambda: client(response(None, stop_reason="refusal", category="frontier_llm")),
+    lambda: client(response("Partial explanation that got cut", stop_reason="max_tokens")),
+    lambda: client(response(None)),
+    lambda: client(response("   ")),
+    lambda: client(exc=anthropic.APIConnectionError(request=httpx.Request("POST", API_URL))),
+    lambda: client(exc=anthropic.RateLimitError(
+        "slow down", response=httpx.Response(429, request=httpx.Request("POST", API_URL)), body=None)),
+    lambda: client(exc=ValueError("boom")),
+], ids=["refusal", "max_tokens", "no-text", "blank-text", "connection", "rate-limited", "unexpected"])
+async def test_every_explain_failure_returns_none(make):
+    advisor = ClaudeAdvisor(make())
     intent, ranked = ranked_offers()
-    assert await advisor.explain(intent, ranked) is None or advisor.client.messages.result is not None
+    assert await advisor.explain(intent, ranked) is None
 
 
 async def test_failure_falls_back_to_rules():

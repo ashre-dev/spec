@@ -125,6 +125,17 @@ async def test_unknown_kid_forces_one_refresh_for_key_rotation(trust, registry):
     assert registry.hits["keys"] == 2
 
 
+async def test_made_up_kids_cannot_hammer_the_registry(trust, registry, clock):
+    assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
+    for label in ("a", "b", "c"):
+        forged = quote_for(key=KeyPair.deterministic("kestrel-outdoor", label))
+        assert not (await trust.verify(forged, "kestrel-outdoor")).ok
+    assert registry.hits["keys"] == 2  # initial fetch + one forced refresh within the cooldown
+    clock.advance(31)
+    await trust.verify(quote_for(key=KeyPair.deterministic("kestrel-outdoor", "d")), "kestrel-outdoor")
+    assert registry.hits["keys"] == 3
+
+
 async def test_vendor_losing_verification_is_untrusted_after_cache_expiry(trust, registry, clock):
     assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
     registry.records["kestrel-outdoor"] = registry.records["kestrel-outdoor"].model_copy(update={"verified": False})
