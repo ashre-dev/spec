@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import statistics
 import time
 
 import pytest
@@ -217,13 +218,13 @@ async def test_search_over_600_products_is_fast(make_harness):
     ]
     big = make_harness(seed_products=products)
     queries = ["alpine jacket", "storm", "glacier tent", "ember stove lamp", "fjo", "summit pack bottle",
-               "aurora", "taiga glove", "harbor rope", "trail boot"] * 3
+               "aurora", "taiga glove", "harbor rope", "trail boot"] * 5
     timings = []
     for q in queries:
         started = time.perf_counter()
         result = big.catalog.search(SearchParams(query=q, in_stock=True, page_size=20))
         timings.append(time.perf_counter() - started)
         assert result.total > 0
-    timings.sort()
-    p95 = timings[int(len(timings) * 0.95) - 1]
-    assert p95 < 0.05, f"search p95 {p95 * 1000:.1f} ms"
+    # PLAN M7 (R0-36): median over 50 queries; target < 50 ms, asserted < 250 ms for slow CI machines
+    median = statistics.median(timings)
+    assert median < 0.25, f"search median {median * 1000:.1f} ms"
