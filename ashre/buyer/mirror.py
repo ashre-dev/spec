@@ -290,27 +290,46 @@ class CatalogMirror:
             return product.sunset_at is None or not is_past(product.sunset_at, self.clock)
         return False
 
-    def resolve_successor(self, vendor_id: str, sku: str, max_hops: int = 5) -> SuccessorResolution:
-        """Follow ``replaced_by`` from ``sku`` to the first purchasable product (at most ``max_hops``)."""
+    def resolve_successor(self, vendor_id: str, sku: str, max_hops: int = 5, *,
+                          prefer_active: bool = True) -> SuccessorResolution:
+        """Follow ``replaced_by`` from ``sku`` to the first purchasable product (at most ``max_hops``).
+
+        With ``prefer_active`` (the default, what a reorder wants) a deprecated product that names
+        a successor is skipped in favour of that successor; it is returned itself only when no
+        purchasable successor is found and it is still before its sunset. With
+        ``prefer_active=False`` the first lifecycle-purchasable product wins, deprecated or not.
+        """
         chain: list[str] = []
+        fallback: Product | None = None
+        fallback_chain: list[str] = []
+
+        def give_up(reason: str) -> SuccessorResolution:
+            if fallback is not None:
+                return SuccessorResolution(sku, fallback, fallback_chain,
+                                           f"{fallback.sku} is deprecated and {reason}; it is still purchasable")
+            return SuccessorResolution(sku, None, chain, reason)
+
         current: str | None = sku.upper()
         while current is not None:
             if current in chain:
-                return SuccessorResolution(sku, None, chain + [current], "replacement cycle")
+                chain.append(current)
+                return give_up("its replacement chain has a cycle")
             product = self.get(vendor_id, current)
             chain.append(current)
             if product is None:
-                reason = "unknown sku" if len(chain) == 1 else f"successor {current} is not in the mirror"
-                return SuccessorResolution(sku, None, chain, reason)
-            if self.is_purchasable(product):
+                return give_up("unknown sku" if len(chain) == 1 else f"successor {current} is not in the mirror")
+            purchasable = self.is_purchasable(product)
+            if purchasable and (product.status == ProductStatus.ACTIVE or not prefer_active or not product.replaced_by):
                 reason = "purchasable" if len(chain) == 1 else f"replaced by {product.sku}"
-                return SuccessorResolution(sku, product, chain, reason)
+                return SuccessorResolution(sku, product, list(chain), reason)
+            if purchasable and fallback is None:
+                fallback, fallback_chain = product, list(chain)
             if not product.replaced_by:
-                return SuccessorResolution(sku, None, chain, f"{product.sku} is {product.status.value} without a successor")
+                return give_up(f"{product.sku} is {product.status.value} without a successor")
             if len(chain) > max_hops:
-                return SuccessorResolution(sku, None, chain, f"no purchasable successor within {max_hops} hops")
+                return give_up(f"no purchasable successor within {max_hops} hops")
             current = product.replaced_by.upper()
-        return SuccessorResolution(sku, None, chain, "no successor")  # pragma: no cover
+        return give_up("no successor")  # pragma: no cover
 
     def alternatives(self, vendor_id: str, sku: str, *, limit: int = 5) -> list[Product]:
         """Purchasable products like ``sku``: same family first, then same category, closest price."""

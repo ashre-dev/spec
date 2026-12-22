@@ -1,0 +1,156 @@
+"""Trust store: discovery, registry-anchored keys (cached), quote/receipt/callback verification."""
+
+import copy
+
+import pytest
+
+from ashre.buyer.trust import RegistryUnavailable, TrustStore, UntrustedVendor
+from ashre.protocol.crypto import KeyPair
+from ashre.testing import routed_client, test_keypair
+
+from .conftest import REGISTRY_URL
+
+
+def quote_for(vendor_id="kestrel-outdoor", key=None, **overrides):
+    body = {
+        "quote_id": "qt_1", "vendor_id": vendor_id, "catalog_version": 7, "currency": "EUR", "ships_to": "FI",
+        "lines": [{"sku": "KST-JKT-001", "name": "Storm Shell", "quantity": 1, "unit_price": "189.00",
+                   "line_total": "189.00", "product_version": 1, "status": "active", "notice": None}],
+        "subtotal": "189.00", "discount": "0.00", "shipping": "4.90", "total": "193.90",
+        "created_at": "2027-01-15T10:00:00.000Z", "expires_at": "2027-01-15T10:15:00.000Z",
+        "pay_to": {"provider": "ashre-pay-sim", "account_id": "acct_kestrel", "psp_url": None}, "buyer_ref": None,
+    }
+    body.update(overrides)
+    return (key or test_keypair(vendor_id)).sign(body)
+
+
+@pytest.fixture
+def trust(net, clock):
+    return TrustStore(REGISTRY_URL, net.http, clock=clock, ttl_seconds=300)
+
+
+async def test_discover_returns_verified_vendor_records(trust, registry, kestrel, voltline):
+    vendors = await trust.discover(q="outdoor jackets", ships_to="FI")
+    assert {v.vendor_id for v in vendors} == {"kestrel-outdoor", "voltline-components"}
+    assert vendors[0].vendor_id == "kestrel-outdoor"  # text relevance
+    assert all(v.verified for v in vendors)
+    only = await trust.discover(category=["power-banks"])
+    assert [v.vendor_id for v in only] == ["voltline-components"]
+    assert only[0].manifest.mcp_endpoint == voltline.mcp_endpoint
+
+
+async def test_discover_excludes_unverified_by_default(trust, registry, clock, ledger):
+    from .fakes import FakeVendor
+    registry.add(FakeVendor("shady-shop", clock=clock, ledger=ledger), verified=False)
+    assert "shady-shop" not in {v.vendor_id for v in await trust.discover()}
+    assert "shady-shop" in {v.vendor_id for v in await trust.discover(verified=None)}
+
+
+async def test_verifies_a_genuine_quote_with_the_registry_key(trust):
+    result = await trust.verify(quote_for(), "kestrel-outdoor")
+    assert result.ok and result.code == "ok" and result.kid == test_keypair("kestrel-outdoor").kid
+
+
+@pytest.mark.parametrize("path,value", [
+    (("total",), "1.00"),
+    (("pay_to", "account_id"), "acct_attacker"),
+    (("lines", 0, "unit_price"), "0.01"),
+    (("expires_at",), "2099-01-01T00:00:00.000Z"),
+])
+async def test_rejects_tampered_quotes(trust, path, value):
+    q = copy.deepcopy(quote_for())
+    target = q
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    result = await trust.verify(q, "kestrel-outdoor")
+    assert not result.ok and result.code == "bad_signature"
+
+
+async def test_rejects_signatures_from_unverified_or_unknown_vendors(trust, registry, clock, ledger):
+    from .fakes import FakeVendor
+    registry.add(FakeVendor("shady-shop", clock=clock, ledger=ledger), verified=False)
+    result = await trust.verify(quote_for("shady-shop"), "shady-shop")
+    assert not result.ok and result.code == "untrusted_vendor"
+    result = await trust.verify(quote_for("nobody-shop"), "nobody-shop")
+    assert not result.ok and result.code == "untrusted_vendor"
+    with pytest.raises(UntrustedVendor):
+        await trust.keys_for("shady-shop")
+    assert not await trust.is_trusted("shady-shop") and await trust.is_trusted("kestrel-outdoor")
+
+
+async def test_rejects_a_vendor_signing_for_another_vendor(trust):
+    # Voltline (verified) signs an object that claims to come from Kestrel.
+    forged = quote_for("kestrel-outdoor", key=test_keypair("voltline-components"))
+    result = await trust.verify(forged, "kestrel-outdoor")
+    assert not result.ok and result.code == "bad_signature" and "not owned" in result.reason
+    # ...and Voltline's own signature cannot be passed off under Kestrel's id either.
+    result = await trust.verify(quote_for("voltline-components"), "kestrel-outdoor")
+    assert not result.ok and result.code == "vendor_mismatch"
+
+
+async def test_rejects_a_self_signed_key_the_registry_does_not_serve(trust):
+    rogue = KeyPair.deterministic("kestrel-outdoor", "rogue")
+    result = await trust.verify(quote_for(key=rogue), "kestrel-outdoor")
+    assert not result.ok and result.code == "bad_signature"
+
+
+async def test_malformed_and_unsigned_objects_fail_closed(trust):
+    unsigned = quote_for()
+    unsigned.pop("signature")
+    assert (await trust.verify(unsigned, "kestrel-outdoor")).code == "bad_signature"
+    assert (await trust.verify(dict(quote_for(), signature="garbage"), "kestrel-outdoor")).ok is False
+    assert (await trust.verify(["not", "a", "dict"], "kestrel-outdoor")).code == "malformed"
+
+
+async def test_keys_are_cached_for_the_ttl(trust, registry, clock):
+    for _ in range(3):
+        assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
+    assert registry.hits["keys"] == 1 and trust.key_fetches == 1
+    clock.advance(301)
+    assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
+    assert registry.hits["keys"] == 2
+    trust.invalidate("kestrel-outdoor")
+    await trust.keys_for("kestrel-outdoor")
+    assert registry.hits["keys"] == 3
+
+
+async def test_unknown_kid_forces_one_refresh_for_key_rotation(trust, registry):
+    assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
+    rotated = KeyPair.deterministic("kestrel-outdoor", "2027-rotation")
+    registry.keys["kestrel-outdoor"].append(rotated.public_jwk())
+    result = await trust.verify(quote_for(key=rotated), "kestrel-outdoor")
+    assert result.ok and result.kid == rotated.kid
+    assert registry.hits["keys"] == 2
+
+
+async def test_vendor_losing_verification_is_untrusted_after_cache_expiry(trust, registry, clock):
+    assert (await trust.verify(quote_for(), "kestrel-outdoor")).ok
+    registry.records["kestrel-outdoor"] = registry.records["kestrel-outdoor"].model_copy(update={"verified": False})
+    clock.advance(301)
+    result = await trust.verify(quote_for(), "kestrel-outdoor")
+    assert not result.ok and result.code == "untrusted_vendor"
+
+
+async def test_unreachable_registry_fails_closed(clock):
+    http, _ = routed_client({})
+    trust = TrustStore(REGISTRY_URL, http, clock=clock)
+    result = await trust.verify(quote_for(), "kestrel-outdoor")
+    assert not result.ok and result.code == "registry_unavailable"
+    with pytest.raises(RegistryUnavailable):
+        await trust.discover()
+    await http.aclose()
+
+
+async def test_get_vendor_record_and_unknown_vendor(trust, kestrel):
+    record = await trust.get_vendor("kestrel-outdoor")
+    assert record.manifest.public_key.kid == kestrel.key.kid
+    with pytest.raises(UntrustedVendor):
+        await trust.get_vendor("nobody-shop")
+
+
+async def test_verifies_receipts_and_callbacks_too(trust, kestrel):
+    cb = kestrel.signed_callback("ord_1", "shipped", tracking_number="JJFI1")
+    assert (await trust.verify(cb, "kestrel-outdoor")).ok
+    cb["status"] = "delivered"
+    assert not (await trust.verify(cb, "kestrel-outdoor")).ok
