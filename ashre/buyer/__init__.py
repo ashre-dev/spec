@@ -12,9 +12,25 @@ module             role
 ``mirror``         ``CatalogMirror``: SQLite catalog mirror (full/delta sync, digest, successors)
 ``orders``         ``OrderBook``: SQLite orders, receipts, verified callbacks, reorder lines
 ``llm``            optional ``ClaudeAdvisor`` (import ``ashre.buyer.llm`` explicitly)
+``agent``          ``BuyerAgent`` / ``BuyerSession``: whole sessions (M5 wave 2) built from the above
 =================  ===========================================================================
 """
 
+from .agent import (
+    BuyerAgent,
+    BuyerAgentError,
+    BuyerSession,
+    CallbackResult,
+    Offer,
+    OfferExpired,
+    OfferNotFound,
+    OrderNotFound,
+    ProductRef,
+    SessionNotFound,
+    SessionStateError,
+    ShoppingRequest,
+    Substitution,
+)
 from .events import (
     ACTOR_BUYER,
     ACTOR_PSP,
@@ -59,6 +75,8 @@ from .wallet import (
 )
 
 __all__ = [
+    "BuyerAgent", "BuyerAgentError", "BuyerSession", "CallbackResult", "Offer", "OfferExpired", "OfferNotFound",
+    "OrderNotFound", "ProductRef", "SessionNotFound", "SessionStateError", "ShoppingRequest", "Substitution",
     "ACTOR_BUYER", "ACTOR_PSP", "ACTOR_REGISTRY", "ACTOR_SHOPPER", "AgentEvent", "AgentEventType", "EventBus",
     "EventBusClosed", "SessionState",
     "ShoppingIntent", "intent_to_search_args", "parse_intent",
