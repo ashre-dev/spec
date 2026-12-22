@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft** (wave 1, aligned with contract revision M1.1). Normative once tagged `v0.2-m8-hardening`. |
+| Status | **Draft** (wave 1, aligned with contract revisions M1.1 and M1.2). Normative once tagged `v0.2-m8-hardening`. |
 | Protocol version | `0.2.0` (manifest `schema_version`) |
 | MCP revision | `2025-06-18` (also accepts `2025-03-26`) |
 | Binding contract | `ashre/protocol/*.py`, `ashre/mcp/*.py`, `ashre/payments/base.py`, PLAN §4 (incl. §4.13). Where this text and that code disagree, the code wins and this text is a bug. |
@@ -890,8 +890,9 @@ Result:
   to `cancelled` and the stock is released `[ASHRE-CHK-013]`.
 - `checkout` **MUST** return `order_token` `[ASHRE-TOOL-019]`.
 - `Order.status_history` starts with the first status; every later change appends `{status, at,
-  note}`. `OrderStatus` ∈ `pending_payment`, `confirmed`, `packed`, `shipped`, `delivered`,
-  `cancelled`.
+  note}`. `Order.status_sequence` is 1 for the status set at checkout and increases by one with
+  every change, so it always equals `len(status_history)` `[ASHRE-CHK-014]`. `OrderStatus` ∈
+  `pending_payment`, `confirmed`, `packed`, `shipped`, `delivered`, `cancelled`.
 
 A checkout rejected before step 7 **MUST NOT** consume the reservation, decrement stock or mark the
 payment reference redeemed `[ASHRE-CHK-007]`.
@@ -959,7 +960,7 @@ to it on every order status change after checkout (including `pending_payment` �
 
 ```json
 {"object": "order_callback", "event": "order.status_changed", "event_id": "evt_6b1d…",
- "sequence": 2, "order_id": "ord_…", "vendor_id": "kestrel-outdoor",
+ "sequence": 3, "order_id": "ord_…", "vendor_id": "kestrel-outdoor",
  "status": "shipped", "at": "2027-01-16T08:30:00.000Z", "tracking_number": "JJFI6012345678",
  "signature": {"alg": "Ed25519", "kid": "kestrel-outdoor#…", "value": "…"}}
 ```
@@ -967,9 +968,11 @@ to it on every order status change after checkout (including `pending_payment` �
 - The callback **MUST** be signed with the vendor key `[ASHRE-CB-001]`; its `status`/`at`
   **MUST** match the order's `status_history` entry `[ASHRE-CB-002]`.
 - `event_id` (`evt_…`) is unique per callback event and is the deduplication key; retries of the
-  same event reuse it. `sequence` is per order: the first status change after checkout has
-  `sequence: 1` and each later change adds one, i.e. `sequence = len(status_history) − 1` at the
-  time of the change `[ASHRE-CB-004]`.
+  same event reuse it. `sequence` is the order's status sequence (`Order.status_sequence`) **of the
+  change being reported**: the status set at checkout has sequence 1 and each later change adds one,
+  so `sequence = len(status_history)` after the change and the first callback has `sequence: 2`
+  `[ASHRE-CB-004]`. Polled orders (`order_status`) and callbacks therefore compare on the same
+  counter.
 - Vendors **SHOULD** retry non-2xx answers and transport errors with exponential backoff for up to
   24 hours, with short timeouts and without following redirects.
 
@@ -981,8 +984,10 @@ Receivers (the buyer's callback endpoint):
   unsigned or invalid callbacks with 401 and error code `unauthorized`, without applying them
   `[ASHRE-CB-003]`;
 - **MUST** apply a callback only if its `sequence` is greater than the last applied sequence for
-  that order, and **MUST** answer 2xx without applying for an already-seen `event_id` or a sequence
-  not greater than the last applied (replays never move an order backwards) `[ASHRE-CB-005]`;
+  that order (initially the `status_sequence` of the order as returned by `checkout`, normally 1, or
+  of the latest polled `order_status`), and **MUST** answer 2xx without applying for an
+  already-seen `event_id` or a sequence not greater than the last applied (replays never move an
+  order backwards) `[ASHRE-CB-005]`;
 - answer 2xx on acceptance, and SHOULD confirm state with `order_status` before acting on
   high-value transitions.
 
@@ -1226,6 +1231,7 @@ Schema in `spec/schemas/`.
 | ASHRE-CHK-011 | MUST | Vendor | Order payments use an accepted method. | Pay with a method not in `payment.methods` → `payment_invalid` (`method`). (A, simulator; skipped if all methods accepted) |
 | ASHRE-CHK-012 | MUST | Vendor | Callback URL policy. | `callback_url` `http://127.0.0.1:9/x`, `http://169.254.169.254/`, `http://user:pw@example.com/` and `ftp://example.com/` → `invalid_request` (vendor not in dev-allow mode). (A) |
 | ASHRE-CHK-013 | MUST | Vendor | Failed pending payments cancel the order and release stock. | Bank transfer → `pending_payment`; simulator fails the intent; `order_status` → `cancelled`, `available` restored. (A, simulator) |
+| ASHRE-CHK-014 | MUST | Vendor | `status_sequence` equals `len(status_history)`. | Checkout → `status_sequence` 1 with one history entry; after each merchant status change, `order_status` shows both incremented. (A+M) |
 
 ### 14.9 Payments, callbacks, buyer safety
 
@@ -1236,7 +1242,7 @@ Schema in `spec/schemas/`.
 | ASHRE-CB-001 | MUST | Vendor | Callbacks are signed. | Provide a `callback_url` to a kit receiver (allowed origin); merchant marks the order shipped; verify the raw callback. (A+M) |
 | ASHRE-CB-002 | MUST | Vendor | Callback status/time match the order history. | Compare with `order_status.status_history`. (A+M) |
 | ASHRE-CB-003 | MUST | Buyer | Receivers reject invalid callback signatures. | POST a tampered callback to the buyer's receiver → 401 `unauthorized`, order unchanged. (B) |
-| ASHRE-CB-004 | MUST | Vendor | `event_id` and `sequence`. | Two status changes → callbacks with distinct `evt_` ids and `sequence` 1 then 2; a retried delivery repeats the same `event_id`. (A+M) |
+| ASHRE-CB-004 | MUST | Vendor | `event_id` and `sequence`. | After checkout (`status_sequence` 1), two status changes → callbacks with distinct `evt_` ids and `sequence` 2 then 3, each equal to `order_status.status_sequence` after that change; a retried delivery repeats the same `event_id`. (A+M) |
 | ASHRE-CB-005 | MUST | Buyer | Receivers ignore replays. | Replay an applied callback (same `event_id`) and an older one (lower `sequence`) → 2xx, order state unchanged. (B) |
 | ASHRE-SEC-001 | MUST | Buyer | No purchase payment without explicit approval. | Run a session to `awaiting_approval`; assert no `purpose=order` intent exists; decline → still none. (B) |
 | ASHRE-SEC-002 | MUST | Buyer | Access spending stays within the query budget. | Budget below the sum of access prices; buyer pays only what fits and skips the rest. (B) |

@@ -422,6 +422,12 @@
       ],
       "default": null,
       "title": "Order Token"
+    },
+    "status_sequence": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Status Sequence",
+      "type": "integer"
     }
   },
   "required": [
