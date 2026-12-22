@@ -82,3 +82,27 @@ async def test_r0_21_mismatched_response_id_is_a_transport_error():
     with pytest.raises(McpTransportError):
         await McpClient("http://t.test/mcp", http).ping()
     await http.aclose()
+
+
+async def test_r1_07_tokens_are_masked_inside_text_content_blocks_too():
+    http, _ = routed_client({"http://t.test": make_server()})
+    wire = []
+    await McpClient("http://t.test/mcp", http, on_wire=wire.append).call("redeem_access", {"payment_reference": "pi_1"})
+    text = wire[-1].response["result"]["content"][0]["text"]
+    assert "ssssssssss" not in text and "at_" in text
+    await http.aclose()
+
+
+async def test_r1_18_non_integer_error_codes_become_protocol_errors():
+    from ashre.mcp import McpProtocolError
+
+    async def app(scope, receive, send):
+        await receive()
+        body = b'{"jsonrpc":"2.0","id":1,"error":{"code":"oops","message":"bad"}}'
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": body})
+
+    http, _ = routed_client({"http://t.test": app})
+    with pytest.raises(McpProtocolError):
+        await McpClient("http://t.test/mcp", http).ping()
+    await http.aclose()
