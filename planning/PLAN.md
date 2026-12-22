@@ -618,7 +618,8 @@ sku, version, body_json)`, `mirror_meta(vendor_id, catalog_version, digest, sync
   or tests.**
 
 ### 11.2 Worktrees and branches
-- Each agent runs in its own worktree created from the integration branch HEAD at launch.
+- Each agent runs in its own worktree. Worktrees are cut from `main`, so every brief starts with
+  `git merge --ff-only <integration HEAD>` and a check that `planning/PLAN.md` exists.
 - Agents commit early and often on their worktree branch with messages `M<n>: <what>`.
 - The Orchestrator merges agent branches with `git merge --no-ff` (one merge per milestone
   deliverable), runs the full suite, then tags.
