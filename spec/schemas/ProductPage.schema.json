@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ProductPage.schema.json",
+  "$defs": {
+    "Product": {
+      "additionalProperties": true,
+      "description": "A published product, including lifecycle state. Every SKU ever published stays resolvable.",
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "brand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Brand"
+        },
+        "price": {
+          "title": "Price",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "stock": {
+          "default": 0,
+          "title": "Stock",
+          "type": "integer"
+        },
+        "available": {
+          "default": 0,
+          "title": "Available",
+          "type": "integer"
+        },
+        "in_stock": {
+          "default": false,
+          "title": "In Stock",
+          "type": "boolean"
+        },
+        "purchasable": {
+          "default": false,
+          "title": "Purchasable",
+          "type": "boolean"
+        },
+        "attributes": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Attributes",
+          "type": "object"
+        },
+        "ships_to": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ships To",
+          "type": "array"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Family"
+        },
+        "status": {
+          "$ref": "#/$defs/ProductStatus",
+          "default": "active"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "replaced_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced By"
+        },
+        "deprecated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deprecated At"
+        },
+        "sunset_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sunset At"
+        },
+        "discontinued_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discontinued At"
+        },
+        "lifecycle_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lifecycle Note"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "category",
+        "price",
+        "currency",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Product",
+      "type": "object"
+    },
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Product"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    },
+    "catalog_version": {
+      "title": "Catalog Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "items",
+    "catalog_version"
+  ],
+  "title": "ProductPage",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

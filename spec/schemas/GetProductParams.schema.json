@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/GetProductParams.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sku"
+  ],
+  "title": "GetProductParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

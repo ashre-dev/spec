@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ChallengeRequest.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "nonce": {
+      "maxLength": 128,
+      "minLength": 16,
+      "title": "Nonce",
+      "type": "string"
+    },
+    "audience": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audience"
+    }
+  },
+  "required": [
+    "nonce"
+  ],
+  "title": "ChallengeRequest",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

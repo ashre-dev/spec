@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ReserveParams.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "quote_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Quote Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "quote_id"
+  ],
+  "title": "ReserveParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

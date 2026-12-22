@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/HealthReport.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "status": {
+      "enum": [
+        "healthy",
+        "degraded",
+        "unreachable",
+        "unknown"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "latency_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Latency Ms"
+    },
+    "checked_at": {
+      "title": "Checked At",
+      "type": "string"
+    },
+    "detail": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Detail"
+    }
+  },
+  "required": [
+    "status",
+    "checked_at"
+  ],
+  "title": "HealthReport",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

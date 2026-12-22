@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ReservationLine.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "quantity": {
+      "title": "Quantity",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sku",
+    "quantity"
+  ],
+  "title": "ReservationLine",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

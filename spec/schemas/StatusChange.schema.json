@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/StatusChange.schema.json",
+  "$defs": {
+    "OrderStatus": {
+      "enum": [
+        "pending_payment",
+        "confirmed",
+        "packed",
+        "shipped",
+        "delivered",
+        "cancelled"
+      ],
+      "title": "OrderStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "status": {
+      "$ref": "#/$defs/OrderStatus"
+    },
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Note"
+    }
+  },
+  "required": [
+    "status",
+    "at"
+  ],
+  "title": "StatusChange",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

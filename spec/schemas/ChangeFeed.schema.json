@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ChangeFeed.schema.json",
+  "$defs": {
+    "CatalogEvent": {
+      "additionalProperties": true,
+      "description": "One catalog-content change. ``version`` is the catalog version this event produced.",
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "product_version": {
+          "minimum": 1,
+          "title": "Product Version",
+          "type": "integer"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "changes": {
+          "additionalProperties": {
+            "items": {},
+            "type": "array"
+          },
+          "title": "Changes",
+          "type": "object"
+        },
+        "replaced_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced By"
+        }
+      },
+      "required": [
+        "version",
+        "type",
+        "sku",
+        "product_version",
+        "at"
+      ],
+      "title": "CatalogEvent",
+      "type": "object"
+    },
+    "EventType": {
+      "enum": [
+        "product.added",
+        "product.updated",
+        "product.price_changed",
+        "product.deprecated",
+        "product.discontinued",
+        "product.reactivated"
+      ],
+      "title": "EventType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Events with ``version > from_version`` in ascending order (see PLAN §4.8 for exact rules).",
+  "properties": {
+    "from_version": {
+      "title": "From Version",
+      "type": "integer"
+    },
+    "to_version": {
+      "title": "To Version",
+      "type": "integer"
+    },
+    "current_version": {
+      "title": "Current Version",
+      "type": "integer"
+    },
+    "oldest_retained_version": {
+      "default": 0,
+      "title": "Oldest Retained Version",
+      "type": "integer"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/CatalogEvent"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+    },
+    "resync_required": {
+      "default": false,
+      "title": "Resync Required",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "from_version",
+    "to_version",
+    "current_version",
+    "events",
+    "has_more"
+  ],
+  "title": "ChangeFeed",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

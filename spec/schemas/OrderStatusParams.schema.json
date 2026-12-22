@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/OrderStatusParams.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "order_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Order Id",
+      "type": "string"
+    },
+    "order_token": {
+      "maxLength": 128,
+      "minLength": 16,
+      "title": "Order Token",
+      "type": "string"
+    }
+  },
+  "required": [
+    "order_id",
+    "order_token"
+  ],
+  "title": "OrderStatusParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

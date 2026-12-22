@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/QuoteLineIssue.schema.json",
+  "$defs": {
+    "QuoteIssueReason": {
+      "enum": [
+        "not_found",
+        "not_purchasable",
+        "insufficient_stock",
+        "ships_to_unsupported",
+        "quantity_limit"
+      ],
+      "title": "QuoteIssueReason",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Why one requested line could not be quoted.",
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "reason": {
+      "$ref": "#/$defs/QuoteIssueReason"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "available": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Available"
+    },
+    "replaced_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replaced By"
+    },
+    "alternatives": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Alternatives",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sku",
+    "reason",
+    "message"
+  ],
+  "title": "QuoteLineIssue",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

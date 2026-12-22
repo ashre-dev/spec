@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Reservation.schema.json",
+  "$defs": {
+    "ReservationLine": {
+      "additionalProperties": true,
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sku",
+        "quantity"
+      ],
+      "title": "ReservationLine",
+      "type": "object"
+    },
+    "ReservationStatus": {
+      "enum": [
+        "held",
+        "consumed",
+        "released",
+        "expired"
+      ],
+      "title": "ReservationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "reservation_id": {
+      "title": "Reservation Id",
+      "type": "string"
+    },
+    "quote_id": {
+      "title": "Quote Id",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ReservationStatus"
+    },
+    "expires_at": {
+      "title": "Expires At",
+      "type": "string"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/ReservationLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    }
+  },
+  "required": [
+    "reservation_id",
+    "quote_id",
+    "status",
+    "expires_at",
+    "lines"
+  ],
+  "title": "Reservation",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Signature.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "alg": {
+      "const": "Ed25519",
+      "default": "Ed25519",
+      "title": "Alg",
+      "type": "string"
+    },
+    "kid": {
+      "title": "Kid",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kid",
+    "value"
+  ],
+  "title": "Signature",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

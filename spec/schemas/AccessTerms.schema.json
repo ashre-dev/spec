@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/AccessTerms.schema.json",
+  "additionalProperties": true,
+  "description": "What paid catalog access costs (the HTTP 402 price).",
+  "properties": {
+    "price": {
+      "title": "Price",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "token_ttl_seconds": {
+      "default": 3600,
+      "maximum": 86400,
+      "minimum": 60,
+      "title": "Token Ttl Seconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "price",
+    "currency"
+  ],
+  "title": "AccessTerms",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

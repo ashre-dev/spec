@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/QuoteItem.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "quantity": {
+      "maximum": 100000,
+      "minimum": 1,
+      "title": "Quantity",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sku",
+    "quantity"
+  ],
+  "title": "QuoteItem",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

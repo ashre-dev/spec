@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ReservationStatus.schema.json",
+  "enum": [
+    "held",
+    "consumed",
+    "released",
+    "expired"
+  ],
+  "title": "ReservationStatus",
+  "type": "string",
+  "x-ashre-kind": "enum",
+  "x-ashre-signed": false
+}
