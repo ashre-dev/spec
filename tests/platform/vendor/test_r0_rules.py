@@ -237,30 +237,50 @@ async def test_reservation_cap_is_configurable(make_harness):
 # ----------------------------------------------------------------- §4.13.10 callbacks
 
 
-async def test_callbacks_carry_event_id_and_a_per_order_sequence(h):
+async def test_callbacks_carry_event_id_and_the_order_status_sequence(h):
     received: list[dict] = []
     h.transport.mount("http://buyer.test", receiver(received))
     order = await h.buy({"STOVE-01": 1}, callback_url="http://buyer.test/cb")
+    assert order["status_sequence"] == 1 == len(order["status_history"])  # checkout status is sequence 1
     for status in ("packed", "shipped", "delivered"):
-        await h.service.set_order_status(order["order_id"], status)
+        out = await h.service.set_order_status(order["order_id"], status)
+        assert out["order"]["status_sequence"] == len(out["order"]["status_history"])
     for body in received:
         OrderCallback.model_validate(body)
         assert verify_or_raise(body, h.public_jwk) and body["object"] == "order_callback"
-    assert [(b["status"], b["sequence"]) for b in received] == [("packed", 1), ("shipped", 2), ("delivered", 3)]
+    # the first callback reports the first change after checkout: sequence 2
+    assert [(b["status"], b["sequence"]) for b in received] == [("packed", 2), ("shipped", 3), ("delivered", 4)]
     assert len({b["event_id"] for b in received}) == 3 and all(b["event_id"].startswith("evt_") for b in received)
+    polled = await h.service.order_status(order["order_id"], order["order_token"])
+    assert polled["status_sequence"] == received[-1]["sequence"] == 4  # polling and callbacks share one counter
 
 
-async def test_payment_settlement_and_failure_also_send_sequenced_callbacks(h):
+async def test_payment_settlement_counts_as_a_status_change_and_sends_a_sequenced_callback(h):
     received: list[dict] = []
     h.transport.mount("http://buyer.test", receiver(received))
     quote = h.quote({"STOVE-01": 1})
     intent = h.pay_order(quote, method="bank_transfer")
     order = await h.service.checkout(h.checkout_params(quote, intent.id, callback_url="http://buyer.test/cb"),
                                      "buyer-1")
+    assert order["status"] == "pending_payment" and order["status_sequence"] == 1
     h.ledger.settle(intent.id)
-    await h.service.order_status(order["order_id"], order["order_token"])
+    confirmed = await h.service.order_status(order["order_id"], order["order_token"])
+    assert confirmed["status"] == "confirmed" and confirmed["status_sequence"] == 2
     await h.service.set_order_status(order["order_id"], "shipped")
-    assert [(b["status"], b["sequence"]) for b in received] == [("confirmed", 1), ("shipped", 2)]
+    assert [(b["status"], b["sequence"]) for b in received] == [("confirmed", 2), ("shipped", 3)]
+
+
+async def test_payment_failure_cancels_with_the_next_sequence(h):
+    received: list[dict] = []
+    h.transport.mount("http://buyer.test", receiver(received))
+    quote = h.quote({"STOVE-01": 1})
+    intent = h.pay_order(quote, method="bank_transfer")
+    order = await h.service.checkout(h.checkout_params(quote, intent.id, callback_url="http://buyer.test/cb"),
+                                     "buyer-1")
+    h.ledger.tamper(intent.id, status=PaymentIntentStatus.FAILED)
+    cancelled = await h.service.order_status(order["order_id"], order["order_token"])
+    assert cancelled["status"] == "cancelled" and cancelled["status_sequence"] == 2
+    assert [(b["status"], b["sequence"]) for b in received] == [("cancelled", 2)]
 
 
 @pytest.mark.parametrize("url", [

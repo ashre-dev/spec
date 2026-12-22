@@ -132,10 +132,7 @@ class LazyPspGateway:
                 raise AshreError(ErrorCode.UNAVAILABLE, "PSP gateway is not installed",
                                  {"psp_url": self.base_url}) from exc
             client = self.http_client or httpx.AsyncClient(timeout=10.0)
-            try:
-                self._inner = PspGateway(base_url=self.base_url, account_id=self.account_id, http_client=client)
-            except TypeError:  # positional-only or differently named parameters
-                self._inner = PspGateway(self.base_url, self.account_id, client)
+            self._inner = PspGateway(self.base_url, self.account_id, client)
         return self._inner
 
     async def retrieve(self, payment_reference: str) -> PaymentIntent:
@@ -638,9 +635,11 @@ class VendorService:
 
     @staticmethod
     def _append_status(body: dict[str, Any], status: OrderStatus, at: str, note: str | None) -> None:
+        """Record a status change; ``status_sequence`` always equals ``len(status_history)`` (M1.2)."""
         body["status"] = status.value
         body["updated_at"] = at
         body["status_history"].append({"status": status.value, "at": at, "note": note})
+        body["status_sequence"] = len(body["status_history"])
 
     async def _recheck_payment(self, order_id: str) -> None:
         row = self.store.order_get(order_id)
@@ -741,11 +740,12 @@ class VendorService:
     async def _deliver_callback(self, order: dict[str, Any], url: str) -> dict[str, Any]:
         """POST a signed ``OrderCallback`` (no redirects, short timeout); record and return the outcome.
 
-        ``sequence`` is the number of status changes since the order was created, so it starts at 1
-        and grows by one per change. Never raises.
+        ``sequence`` is the order's ``status_sequence`` for the change being reported: the checkout
+        status is 1, so the first callback carries 2. Never raises.
         """
         at = utc_iso(self.clock.now())
-        callback = OrderCallback(event_id=new_id("evt"), sequence=max(1, len(order["status_history"]) - 1),
+        sequence = int(order.get("status_sequence") or len(order["status_history"]))
+        callback = OrderCallback(event_id=new_id("evt"), sequence=sequence,
                                  order_id=order["order_id"], vendor_id=self.config.vendor_id,
                                  status=OrderStatus(order["status"]), at=at,
                                  tracking_number=order.get("tracking_number"))

@@ -109,7 +109,8 @@ async def test_end_to_end_purchase_over_mcp(h):
     assert shipped.status_code == 200
     (callback,) = callbacks
     verified = verify_signed(callback, OrderCallback, key, expected_owner=manifest.vendor_id)
-    assert verified.status == "shipped" and verified.sequence == 1 and verified.tracking_number == "JJFI0001"
+    assert verified.status == "shipped" and verified.sequence == 2 and verified.tracking_number == "JJFI0001"
+    assert order["status_sequence"] == 1
 
     # the wire log saw the whole agent-to-agent conversation, including the 402
     statuses = [(r.tool, r.http_status) for r in wire if r.method == "tools/call"]
