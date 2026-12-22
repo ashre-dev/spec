@@ -362,8 +362,37 @@ re-checks the PSP and moves it to `confirmed` (with receipt) once settled.
     http(s), contain credentials, or point to loopback/private/link-local addresses unless
     explicitly configured to allow them (the dev stack allows localhost); they never follow
     redirects and use short timeouts.
-11. **PSP controls** (R0-10): refund requires the destination account's credentials; `settle` is a
-    simulator control that requires the PSP admin key.
+11. **PSP controls** (R0-10, R1-01, R1-29): each PSP account has a **secret key** issued when the
+    account is created (returned only to the PSP admin caller). Retrieving, listing and refunding by a
+    destination account require `Authorization: Bearer <account secret>`; account management, `confirm`
+    outside create, `settle` and `fail` require the PSP admin key. Account ids are public (they appear in
+    manifests) and are never credentials.
+12. **Quote ↔ access-token binding** (R1-02): the vendor stores a hash of the access token that created
+    a quote. `reserve` and `checkout` of that quote require the same token (`access_denied` otherwise), so
+    a party that learns someone else's quote id and payment reference cannot redirect the order. Payer
+    binding (rule 5) stays as defence in depth. A buyer whose token expired re-acquires access and
+    re-quotes.
+13. **Refund policy** (R1-03…R1-06): every payment to the vendor's account that does not end in a
+    fulfilled order is refunded:
+    - checkout rejected after a valid payment (rule 4);
+    - `payment_invalid` payments whose metadata names this vendor, made by the token's payer;
+    - merchant cancellation of a confirmed order;
+    - a pending payment whose order was cancelled or rejected is refunded when it settles (`refund_on_settle`).
+    Before refunding, the vendor atomically **claims** the payment reference in its single-use table; if the
+    claim fails (another request used it) it refunds nothing and answers `payment_reused`. A payment can
+    therefore never both fulfil an order and be refunded.
+14. **Access payments are instant** (R1-09): 402 challenges list only instant methods (`card`, `upi`);
+    buyers never pay access fees by bank transfer.
+15. **Signing keys** (R1-13): a vendor refuses to start with the derivable development key
+    (`KeyPair.deterministic`) unless dev mode is explicit; a registry refuses manifests whose public key
+    equals the development key for that vendor id unless it is configured for development.
+16. **Outbound URLs** (R1-10, R1-11): vendors (callbacks) and registries (well-known, challenge, health)
+    check every user-supplied URL with `ashre.netpolicy.check_outbound_url`: http(s) only, no credentials,
+    no `localhost`, every resolved address publicly routable (IPv4 shorthand spellings included), unless
+    explicitly allowed for development. They never follow redirects and use short timeouts.
+17. **Registry demotion** (R1-12): only an identity mismatch or a bad signature demotes a verified vendor.
+    A transient failure (unreachable, timeout, 5xx) during `verify` or `refresh` of a verified vendor is
+    recorded in its health and leaves its verified status unchanged.
 
 ### 4.10 Registry v2 API
 
@@ -451,6 +480,7 @@ and a board update. Tags are local until the user approves a push.
 | M6 | Console GUI + dev stack | Dev · Console (+ Design UX spec) | 2 | M5 | `v0.2-m6-console` |
 | M7 | Voltline 600 SKUs + lifecycle continuity | Dev · Vendor (+ Design generator) | 2 | M2, M5 | `v0.2-m7-lifecycle` |
 | M1.1 | Contract revision from review R0 (security + gaps) | Orchestrator | 1 | R0 | `v0.2-m1.1-contracts-r0` |
+| M4.1 | Security fixes from review R1 (money movement, SSRF, credentials) | Orchestrator + Vendor + Network + Buyer | 2 | R1 | `v0.2-m4.1-security-r1` |
 | M8 | Normative spec, conformance kit, CI, Docker | Design + Dev · Vendor + Orchestrator | 2–3 | M2–M7 | `v0.2-m8-hardening` |
 | M9 | Final V&V: scenarios S1–S10, live run, screenshots, final review | Orchestrator + Review | 3 | all | `v0.2-m9-validated` |
 

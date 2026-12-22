@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import inspect
 import itertools
+import json
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Awaitable, Callable, TypeVar
@@ -104,12 +105,21 @@ REDACT_KEYS = frozenset({"access_token", "order_token"})
 
 
 def redact(obj: Any) -> Any:
-    """Copy of ``obj`` with bearer secrets masked (``at_…ab12``) for wire logs shown in GUIs."""
+    """Copy of ``obj`` with bearer secrets masked (``at_…ab12``) for wire logs shown in GUIs.
+
+    Also masks secrets inside JSON carried as strings in MCP ``text`` content blocks (R1-07): tool
+    results duplicate ``structuredContent`` there.
+    """
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
             if k in REDACT_KEYS and isinstance(v, str) and v:
                 out[k] = f"{v[:3]}…{v[-4:]}" if len(v) > 10 else "…"
+            elif k == "text" and isinstance(v, str) and v.lstrip().startswith(("{", "[")):
+                try:
+                    out[k] = json.dumps(redact(json.loads(v)), ensure_ascii=False)
+                except ValueError:
+                    out[k] = v
             else:
                 out[k] = redact(v)
         return out
@@ -272,7 +282,10 @@ class McpClient:
 
         err = data.get("error")
         if err:
-            code = int(err.get("code", JsonRpcCode.INTERNAL_ERROR))
+            if not isinstance(err, dict):
+                raise McpTransportError(self.endpoint, "malformed JSON-RPC error object", resp.status_code)
+            raw_code = err.get("code", JsonRpcCode.INTERNAL_ERROR)
+            code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else JsonRpcCode.INTERNAL_ERROR
             if resp.status_code == 402 or code == JsonRpcCode.PAYMENT_REQUIRED:
                 try:
                     challenge = PaymentChallenge.model_validate(err.get("data") or {})
