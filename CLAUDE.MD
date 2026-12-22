@@ -2,6 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Platform v0.2 (active work)
+
+The product is being rebuilt as the `ashre/` package on branch `feat/ashre-platform-v0.2`.
+**Read `planning/PLAN.md` first** — it is the single source of truth (architecture, protocol
+contract, milestones, file ownership per agent, test strategy). The v0.1 prototype in `src/` and
+`sdk/` is frozen; keep its tests green. Engineering docs live in `planning/`, the normative spec in
+`spec/`; `docs/` is the public site (auto-deploys to ashre.dev) — do not edit it.
+
+- Contracts: `ashre/protocol/` (models, tools, signing, money, clock, errors), `ashre/mcp/`
+  (JSON-RPC MCP server/client with HTTP 402), `ashre/payments/base.py` — owned by the orchestrator.
+- In-process multi-service tests: `ashre.testing.RoutingTransport`; frozen time: `FrozenClock`.
+- Run everything: `uv run pytest -q`.
+
 ## What is ASHRE
 
 ASHRE (Agent Shopping Registry) is an open specification for agent-native commerce discovery. It defines:
