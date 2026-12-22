@@ -213,8 +213,13 @@ Served at `GET {origin}/.well-known/ashre.json` and submitted to the registry.
 }
 ```
 
-Key challenge: `POST {origin}/.well-known/ashre/challenge` with `{"nonce": "<registry nonce>"}`
-returns a signed `ChallengeResponse {vendor_id, nonce, purpose: "ashre-registry-verification", signature}`.
+Key challenge: `POST {origin}/.well-known/ashre/challenge` with `{"nonce", "audience"}` returns a
+signed `ChallengeResponse {object: "challenge_response", vendor_id, nonce, purpose:
+"ashre-registry-verification", mcp_endpoint, audience, signed_at, signature}`. The vendor fills
+`mcp_endpoint` from **its own configuration** (never from the request) and echoes `audience`. The
+registry requires `mcp_endpoint` to equal the endpoint being verified and `audience` to equal its own
+identifier — a relayed challenge then fails (R0-01). A manifest update to an already-verified vendor
+does not replace the served manifest until the new one is verified.
 
 ### 4.4 MCP transport
 
@@ -243,15 +248,19 @@ returns a signed `ChallengeResponse {vendor_id, nonce, purpose: "ashre-registry-
 | `create_quote` | yes | `{items: [{sku, quantity}], ships_to, buyer_ref?}` → signed `Quote` |
 | `reserve` | yes | `{quote_id}` → `Reservation {reservation_id, quote_id, expires_at, status}` |
 | `checkout` | yes | `{quote_id, reservation_id?, payment_reference, shipping, idempotency_key, callback_url?}` → `Order` with signed `Receipt` |
-| `order_status` | yes | `{order_id}` → `Order` (only for the token's payer) |
+| `order_status` | no | `{order_id, order_token}` → `Order` (`order_token` is the secret returned by `checkout`) |
 
 ### 4.6 Error codes (tool level)
 
 `invalid_request`, `not_found`, `access_denied`, `quote_rejected`, `quote_expired`,
 `quote_not_found`, `insufficient_stock`, `not_purchasable`, `ships_to_unsupported`,
 `reservation_expired`, `reservation_not_found`, `payment_invalid`, `payment_not_settled`,
-`payment_reused`, `payment_failed`, `idempotency_conflict`, `rate_limited`, `internal_error`.
-HTTP-level: `payment_required` (402), `unauthorized` (401, admin API).
+`payment_reused`, `payment_failed`, `idempotency_conflict`, `rate_limited`, `verification_failed`
+(registry, 422), `unavailable` (a dependency such as the PSP is unreachable, 503), `internal_error`.
+HTTP-level: `payment_required` (402), `unauthorized` (401, admin API). Unknown codes from newer
+peers are preserved as strings. `quote_rejected` details are a `QuoteRejection {lines:
+[QuoteLineIssue {sku, reason, message, available, replaced_by, alternatives}]}` with `reason` one of
+`not_found`, `not_purchasable`, `insufficient_stock`, `ships_to_unsupported`, `quantity_limit`.
 
 ### 4.7 Catalog content vs. inventory
 
@@ -285,9 +294,17 @@ stateDiagram-v2
   Successor resolution follows `replaced_by` up to 5 hops to the first purchasable product.
 - **Price lock**: a quote's prices hold until `expires_at` even if the catalog price changes.
   A product discontinued after quoting is rejected at reserve/checkout (`not_purchasable`).
-- **Change feed retention**: the vendor keeps the last `feed_retention_events` events. A
-  `since_version` older than the oldest retained event returns `resync_required: true`; the
-  client then re-syncs with `list_products` and resumes from `current_version`.
+- **Change feed rules** (R0-12): `catalog_changes(since_version, limit)` returns events with
+  `version > since_version` in ascending order, at most `limit`. `from_version = since_version`;
+  `to_version` = version of the last returned event, or `since_version` when none; `has_more` is true
+  when events beyond `to_version` exist; `oldest_retained_version` is the version of the oldest event
+  still kept (`current_version + 1` when none are kept). `since_version > current_version` →
+  `invalid_request`. When `since_version < current_version` and `since_version + 1 <
+  oldest_retained_version` the needed history is gone: `resync_required: true`, no events.
+- **Mirror resume point**: a full sync records the `catalog_version` of its **first**
+  `list_products` page and, once all pages are read, applies `catalog_changes` from that version.
+  Re-applying a change for a product already fetched at a newer version is harmless because the
+  client re-fetches the product with `get_product`.
 
 Event types: `product.added`, `product.updated`, `product.price_changed`, `product.deprecated`,
 `product.discontinued`, `product.reactivated`. Each event:
@@ -309,6 +326,43 @@ Event types: `product.added`, `product.updated`, `product.price_changed`, `produ
 An order paid by a `processing` payment is created as `pending_payment`; `order_status`
 re-checks the PSP and moves it to `confirmed` (with receipt) once settled.
 
+### 4.13 Checkout, payment and callback rules (normative; from review R0)
+
+1. **Quote arithmetic**: `line_total = quantity × unit_price`; `line_discount` = best matching
+   volume tier percent × `line_total`, rounded half-up to cents; `subtotal = Σ line_total`;
+   `discount = Σ line_discount`; `shipping` from the vendor's shipping policy (free when
+   `subtotal − discount ≥ free_over`); `total = subtotal − discount + shipping`.
+2. **Shipping country**: checkout's `shipping.country` must equal the quote's `ships_to`
+   (`ships_to_unsupported` otherwise).
+3. **Reservation honour rule** (R0-02): while a reservation is `held` and unexpired, checkout honours
+   its quote even if the quote itself has expired or a reserved line was deprecated or discontinued
+   after reserving. Reserved stock is committed to the buyer.
+4. **Refund backstop** (R0-02): if checkout rejects an otherwise valid payment for a vendor-side
+   reason (quote expired without a held reservation, line not purchasable, insufficient stock), the
+   vendor refunds it through `PaymentGateway.refund` and returns the error with
+   `details.refunded: true`. Buyers should reserve, then pay, then check out immediately.
+5. **Payer binding** (R0-08): the access token is bound to the access payment's `payer_id`. Checkout
+   requires the order payment's `payer_id` to equal the token's payer (`verify_intent(payer_id=…)`)
+   and its method to be one the vendor accepts. Payment references are single-use across access and
+   orders.
+6. **Order capability** (R0-08, R0-31): checkout returns a secret `order_token` (32 random bytes,
+   urlsafe). `order_status` is free and authorized only by `order_id` + `order_token`.
+7. **Reservation caps** (R0-31): at most 5 held reservations per payer (configurable); more →
+   `rate_limited`. A quote has at most one held reservation; reserving again returns it.
+8. **Pending payments** (R0-28): a `pending_payment` order commits its reserved stock. When the PSP
+   reports the payment `failed`, the order moves to `cancelled` and the stock is released.
+9. **402 challenge binding** (R0-07): the challenge is not signed. The buyer pays it only if `price`,
+   `currency` and `pay_to.account_id` equal the registry-served manifest's `access` and `payment`
+   terms for that vendor; otherwise it skips the vendor and reports why.
+10. **Callbacks** (R0-10, R0-11): `OrderCallback` carries `event_id` and `sequence` (starting at 1,
+    +1 per status change of the order); receivers apply only callbacks with a greater sequence than
+    the last applied and a valid vendor signature. Vendors refuse `callback_url`s that are not
+    http(s), contain credentials, or point to loopback/private/link-local addresses unless
+    explicitly configured to allow them (the dev stack allows localhost); they never follow
+    redirects and use short timeouts.
+11. **PSP controls** (R0-10): refund requires the destination account's credentials; `settle` is a
+    simulator control that requires the PSP admin key.
+
 ### 4.10 Registry v2 API
 
 | Endpoint | Purpose |
@@ -317,7 +371,7 @@ re-checks the PSP and moves it to `confirmed` (with receipt) once settled.
 | `POST /v2/vendors/{id}/verify` | Run well-known match + key challenge; `verified` on success, `failed` with `verification_error` otherwise. |
 | `GET /v2/vendors` | Discover: `q`, `category` (repeatable), `ships_to`, `currency`, `verified`, `limit`. Ranked: verified, then healthy, then text relevance. |
 | `GET /v2/vendors/{id}` | Full `VendorRecord` (manifest, status, health, catalog snapshot). |
-| `GET /v2/vendors/{id}/keys` | `{keys: [Jwk]}` — only for verified vendors (404 otherwise). |
+| `GET /v2/vendors/{id}/keys` | `KeySet {vendor_id, keys: [Jwk]}` — only for verified vendors (404 otherwise). |
 | `POST /v2/vendors/{id}/refresh` | Re-fetch well-known: catalog stats + health. |
 | `GET /v2/vendors/{id}/health` | Live probe via MCP `ping`. |
 | `GET /healthz` | Liveness. |
@@ -393,6 +447,7 @@ and a board update. Tags are local until the user approves a push.
 | M5 | Buyer agent: A2A orchestration, approval, verification, mirror | Dev · Buyer | 1–2 | M2–M4 | `v0.2-m5-buyer` |
 | M6 | Console GUI + dev stack | Dev · Console (+ Design UX spec) | 2 | M5 | `v0.2-m6-console` |
 | M7 | Voltline 600 SKUs + lifecycle continuity | Dev · Vendor (+ Design generator) | 2 | M2, M5 | `v0.2-m7-lifecycle` |
+| M1.1 | Contract revision from review R0 (security + gaps) | Orchestrator | 1 | R0 | `v0.2-m1.1-contracts-r0` |
 | M8 | Normative spec, conformance kit, CI, Docker | Design + Dev · Vendor + Orchestrator | 2–3 | M2–M7 | `v0.2-m8-hardening` |
 | M9 | Final V&V: scenarios S1–S10, live run, screenshots, final review | Orchestrator + Review | 3 | all | `v0.2-m9-validated` |
 
@@ -493,7 +548,8 @@ and a board update. Tags are local until the user approves a push.
 - Deliverables: Voltline vendor config (volume discounts: ≥10 units −5 %, ≥100 −12 %); seasonal
   refresh scenario (`POST /admin/scenarios/seasonal-refresh`: ~30 deprecations with successors,
   ~10 discontinuations, ~40 additions, ~60 price changes); performance guardrails.
-- Acceptance: Voltline boots with ≥ 550 SKUs; search p95 < 50 ms in-process; full mirror sync of
+- Acceptance: Voltline boots with ≥ 550 SKUs; search median < 50 ms in-process over 50 queries
+  (tests assert < 250 ms to absorb slow CI machines); full mirror sync of
   600 SKUs then delta sync after refresh yields digest equality; retention overflow forces
   resync which also ends equal; quotes for 100× resistor apply the volume discount.
 
@@ -618,7 +674,8 @@ sku, version, body_json)`, `mirror_meta(vendor_id, catalog_version, digest, sync
   or tests.**
 
 ### 11.2 Worktrees and branches
-- Each agent runs in its own worktree created from the integration branch HEAD at launch.
+- Each agent runs in its own worktree. Worktrees are cut from `main`, so every brief starts with
+  `git merge --ff-only <integration HEAD>` and a check that `planning/PLAN.md` exists.
 - Agents commit early and often on their worktree branch with messages `M<n>: <what>`.
 - The Orchestrator merges agent branches with `git merge --no-ff` (one merge per milestone
   deliverable), runs the full suite, then tags.

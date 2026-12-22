@@ -1,6 +1,6 @@
 [project]
 name = "ashre"
-version = "0.1.0"
+version = "0.2.0"
 description = "Agent Shopping Registry — open spec for agent-native commerce discovery"
 authors = [
     { name = "Chanukya Pekala", email = "chanukya.pekala@gmail.com" }

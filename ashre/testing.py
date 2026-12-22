@@ -35,14 +35,16 @@ def _origin(url: httpx.URL) -> str:
 class RoutingTransport(httpx.AsyncBaseTransport):
     """An httpx transport that routes requests to ASGI apps keyed by origin."""
 
-    def __init__(self, routes: Mapping[str, Any] | None = None) -> None:
+    def __init__(self, routes: Mapping[str, Any] | None = None, *, raise_app_exceptions: bool = True) -> None:
+        """``raise_app_exceptions=False`` turns unhandled app errors into HTTP 500 like a real server."""
+        self.raise_app_exceptions = raise_app_exceptions
         self._routes: dict[str, httpx.ASGITransport] = {}
         for origin, app in (routes or {}).items():
             self.mount(origin, app)
 
     def mount(self, origin: str, app: Any) -> None:
         url = httpx.URL(origin)
-        self._routes[_origin(url)] = httpx.ASGITransport(app=app)
+        self._routes[_origin(url)] = httpx.ASGITransport(app=app, raise_app_exceptions=self.raise_app_exceptions)
 
     def unmount(self, origin: str) -> None:
         """Remove an app — later requests to it fail like an unreachable host."""

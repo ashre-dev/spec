@@ -28,7 +28,7 @@ class FrozenClock:
     """A clock that only moves when told to. Default start: 2027-01-15T10:00:00Z."""
 
     def __init__(self, start: datetime | str = "2027-01-15T10:00:00Z") -> None:
-        self._now = parse_iso(start) if isinstance(start, str) else start.astimezone(timezone.utc)
+        self._now = parse_iso(start) if isinstance(start, str) else _aware(start)
 
     def now(self) -> datetime:
         return self._now
@@ -39,7 +39,13 @@ class FrozenClock:
         return self._now
 
     def set(self, when: datetime | str) -> None:
-        self._now = parse_iso(when) if isinstance(when, str) else when.astimezone(timezone.utc)
+        self._now = parse_iso(when) if isinstance(when, str) else _aware(when)
+
+
+def _aware(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        raise ValueError("FrozenClock needs a timezone-aware datetime")
+    return dt.astimezone(timezone.utc)
 
 
 def utc_iso(dt: datetime) -> str:
