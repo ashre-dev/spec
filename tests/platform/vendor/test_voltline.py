@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
@@ -48,12 +48,12 @@ async def test_hundred_resistors_get_the_twelve_percent_volume_tier_and_free_shi
     q100 = voltline.quote({sku: 100}, ships_to="DE")
     line = q100["lines"][0]
     assert line["line_total"] == f"{unit * 100:.2f}"
-    assert Decimal(line["line_discount"]) == (unit * 100 * Decimal("0.12")).quantize(Decimal("0.01"))
+    assert Decimal(line["line_discount"]) == (unit * 100 * Decimal("0.12")).quantize(Decimal("0.01"), ROUND_HALF_UP)
     assert q100["discount"] == line["line_discount"]
     net = Decimal(q100["subtotal"]) - Decimal(q100["discount"])
     assert q100["shipping"] == ("0.00" if net >= 50 else "4.90")
     q10 = voltline.quote({sku: 10}, ships_to="DE")
-    assert Decimal(q10["discount"]) == (unit * 10 * Decimal("0.05")).quantize(Decimal("0.01"))
+    assert Decimal(q10["discount"]) == (unit * 10 * Decimal("0.05")).quantize(Decimal("0.01"), ROUND_HALF_UP)
     q9 = voltline.quote({sku: 9}, ships_to="DE")
     assert q9["discount"] == "0.00" and q9["shipping"] == "4.90"
 
