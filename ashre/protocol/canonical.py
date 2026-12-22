@@ -28,10 +28,27 @@ def _default(value: Any) -> Any:
     raise TypeError(f"Object of type {type(value).__name__} is not canonical-JSON serializable")
 
 
-def canonical_json(obj: Any) -> bytes:
-    """Return the canonical UTF-8 JSON encoding of ``obj``."""
+def _reject_floats(value: Any, path: str = "$") -> None:
+    if isinstance(value, float):
+        raise ValueError(f"floats are not allowed in signed objects (at {path}); use decimal strings")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _reject_floats(v, f"{path}.{k}")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            _reject_floats(v, f"{path}[{i}]")
+
+
+def canonical_json(obj: Any, *, strict: bool = False) -> bytes:
+    """Return the canonical UTF-8 JSON encoding of ``obj``.
+
+    ``strict=True`` (used for signatures) additionally rejects floats anywhere in the object, because
+    float formatting differs between languages. NaN and infinities are always rejected.
+    """
+    if strict:
+        _reject_floats(obj)
     return json.dumps(
-        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=_default
+        obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False, default=_default
     ).encode("utf-8")
 
 

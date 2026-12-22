@@ -1,0 +1,39 @@
+# ASHRE Platform v0.2 — Verification & Validation Log
+
+Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9.
+
+## Verification (built right)
+
+| Milestone | Tag | Commit | Tests (total / new) | Review | Notes |
+|---|---|---|---|---|---|
+| M0 Plan | `v0.2-m0-plan` | 19e87e8 | 85 / 0 | — | Legacy suite baseline |
+| M1 Protocol core | `v0.2-m1-protocol-core` | 24508ae | 152 / 67 | R0 pending | Signing, tamper, MCP 402, payment contract |
+| M2 Vendor | | | | | |
+| M3 Payments | | | | | |
+| M4 Registry | | | | | |
+| M5 Buyer | | | | | |
+| M6 Console | | | | | |
+| M7 Lifecycle | | | | | |
+| M8 Hardening | | | | | |
+| M9 Validated | | | | | |
+
+## Validation (built the right thing)
+
+| # | Scenario | In-process test | Live run | Evidence |
+|---|---|---|---|---|
+| S1 | Single-vendor purchase with verified receipt | | | |
+| S2 | Cross-vendor comparison | | | |
+| S3 | Large catalog + volume discount | | | |
+| S4 | Reorder follows deprecation successor | | | |
+| S5 | Discontinued → alternatives | | | |
+| S6 | Mirror continuity at 600 SKUs | | | |
+| S7 | Price lock across a price change | | | |
+| S8 | Security abuse cases | | | |
+| S9 | GUI over live A2A stack | | | |
+| S10 | Bank transfer pending → confirmed, signed callbacks | | | |
+
+## Process log
+
+- 2026-12-22 — Wave 1 worktrees were created from `main` instead of the integration branch; all
+  agents were told to fast-forward to `24508ae` before building. Wave 2+ briefs start with an
+  explicit `git merge --ff-only <integration HEAD>` step.

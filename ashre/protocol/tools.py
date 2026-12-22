@@ -74,8 +74,8 @@ _SPECS = [
              "Idempotent per idempotency_key. Returns the order with a signed receipt.",
              m.CheckoutParams, m.Order, gated=True, read_only=False),
     ToolSpec(ORDER_STATUS, "Order status",
-             "Current state of an order placed with the same access token's payer.",
-             m.OrderStatusParams, m.Order, gated=True, read_only=True),
+             "Free. Current state of an order, authorized by the order_token that checkout returned.",
+             m.OrderStatusParams, m.Order, gated=False, read_only=True),
 ]
 
 TOOLS: dict[str, ToolSpec] = {s.name: s for s in _SPECS}

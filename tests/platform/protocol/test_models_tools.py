@@ -86,7 +86,7 @@ def test_tool_catalog_is_complete_and_schemas_are_json():
     assert tools.TOOL_NAMES == ("catalog_info", "redeem_access", "search_products", "get_product", "list_products",
                                 "catalog_changes", "create_quote", "reserve", "checkout", "order_status")
     assert tools.GATED_TOOLS == {"search_products", "get_product", "list_products", "catalog_changes",
-                                 "create_quote", "reserve", "checkout", "order_status"}
+                                 "create_quote", "reserve", "checkout"}
     for spec in tools.TOOLS.values():
         schema = spec.input_schema()
         json.dumps(schema)

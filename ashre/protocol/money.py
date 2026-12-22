@@ -7,33 +7,61 @@ to avoid binary rounding errors.
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 MINOR_UNITS: dict[str, int] = {"EUR": 2, "USD": 2, "GBP": 2, "INR": 2}
 SUPPORTED_CURRENCIES = frozenset(MINOR_UNITS)
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
+_AMOUNT_RE = re.compile(r"^[0-9]{1,12}(\.[0-9]{1,2})?$")
 
 
 def parse_amount(value: str | int | Decimal) -> Decimal:
     """Parse a non-negative amount with at most two decimal places.
 
-    Raises ``ValueError`` for floats, booleans, negatives, non-finite values, more than two
-    decimal places, or unparsable strings.
+    Strings must be plain ASCII decimals (``"18"``, ``"18.5"``, ``"18.50"``); exponents, signs,
+    Unicode digits and more than 12 integer digits are refused. Floats and booleans are refused.
+    Raises ``ValueError``.
     """
     if isinstance(value, bool) or isinstance(value, float):
         raise ValueError("amounts must be decimal strings, ints or Decimals, never floats")
+    if isinstance(value, int):
+        if value < 0 or value >= 10**12:
+            raise ValueError(f"amount out of range: {value!r}")
+        return Decimal(value).quantize(CENT)
+    if isinstance(value, Decimal):
+        if not value.is_finite() or value.is_signed() or value >= Decimal(10**12):
+            raise ValueError(f"invalid amount {value!r}")
+        if value != value.quantize(CENT):
+            raise ValueError(f"amount has more than two decimal places: {value!r}")
+        return value.quantize(CENT)
+    text = str(value).strip()
+    if not _AMOUNT_RE.fullmatch(text):
+        raise ValueError(f"invalid amount {value!r}: expected a plain decimal with at most two places")
     try:
-        d = value if isinstance(value, Decimal) else Decimal(str(value).strip())
-    except (InvalidOperation, ValueError) as exc:
+        return Decimal(text).quantize(CENT)
+    except (InvalidOperation, ArithmeticError) as exc:  # pragma: no cover - regex already guards
         raise ValueError(f"invalid amount {value!r}") from exc
-    if not d.is_finite():
-        raise ValueError(f"invalid amount {value!r}")
-    if d < 0:
-        raise ValueError(f"amount must not be negative: {value!r}")
-    if d != d.quantize(CENT):
-        raise ValueError(f"amount has more than two decimal places: {value!r}")
-    return d.quantize(CENT)
+
+
+def parse_filter_amount(value: str | int | float | Decimal) -> Decimal:
+    """Lenient parse for *search filters only*: also accepts floats, rounded half-up to cents."""
+    if isinstance(value, bool):
+        raise ValueError("invalid amount")
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")) or value < 0 or value >= 1e12:
+            raise ValueError(f"invalid amount {value!r}")
+        return Decimal(repr(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+    if isinstance(value, str):
+        try:
+            d = Decimal(value.strip())
+        except (InvalidOperation, ArithmeticError) as exc:
+            raise ValueError(f"invalid amount {value!r}") from exc
+        if not d.is_finite() or d < 0 or d >= Decimal(10**12):
+            raise ValueError(f"invalid amount {value!r}")
+        return d.quantize(CENT, rounding=ROUND_HALF_UP)
+    return parse_amount(value)
 
 
 def quantize(value: Decimal) -> Decimal:

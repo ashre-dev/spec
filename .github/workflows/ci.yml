@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["docs/**"]
+  pull_request:
+
+jobs:
+  test:
+    name: pytest (legacy v0.1 + platform v0.2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --frozen
+      - name: Test
+        run: uv run pytest -q

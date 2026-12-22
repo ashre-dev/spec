@@ -64,6 +64,23 @@ def _rpc_result(id_: Any, result: Any) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": id_, "result": result}
 
 
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise _DuplicateKey(k)
+        out[k] = v
+    return out
+
+
+def _valid_id(id_: Any) -> bool:
+    return isinstance(id_, (str, int)) and not isinstance(id_, bool)
+
+
 def _validation_details(exc: ValidationError) -> list[dict[str, Any]]:
     return [
         {"loc": [str(p) for p in e.get("loc", ())], "msg": e.get("msg", ""), "type": e.get("type", "")}
@@ -92,6 +109,8 @@ class McpServer:
         authorizer: Authorizer | None = None,
         experimental: dict[str, Any] | None = None,
         max_sessions: int = 10000,
+        max_body_bytes: int = 1_000_000,
+        allowed_origins: list[str] | None = None,
     ) -> None:
         self.name = name
         self.version = version
@@ -101,12 +120,16 @@ class McpServer:
         self._tools: dict[str, tuple[ToolSpec, ToolHandler]] = {}
         self._sessions: OrderedDict[str, str] = OrderedDict()  # session id -> negotiated protocol
         self._max_sessions = max_sessions
+        self.max_body_bytes = max_body_bytes
+        self.allowed_origins = allowed_origins
 
     # ----------------------------------------------------------------- registration
 
     def add_tool(self, spec: ToolSpec, handler: ToolHandler) -> None:
         if spec.name in self._tools:
             raise ValueError(f"tool {spec.name!r} already registered")
+        if spec.gated and self.authorizer is None:
+            raise ValueError(f"tool {spec.name!r} is gated but this server has no authorizer")
         self._tools[spec.name] = (spec, handler)
 
     def tool(self, spec: ToolSpec) -> Callable[[ToolHandler], ToolHandler]:
@@ -167,10 +190,18 @@ class McpServer:
         return sid
 
     async def handle(self, request: Request) -> Response:
+        origin = request.headers.get("origin")
+        if self.allowed_origins is not None and origin and origin not in self.allowed_origins:
+            return JSONResponse(_rpc_error(None, JsonRpcCode.INVALID_REQUEST, "Origin not allowed"), status_code=403)
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > self.max_body_bytes:
+            return JSONResponse(_rpc_error(None, JsonRpcCode.INVALID_REQUEST, "Request too large"), status_code=413)
+        raw = await request.body()
+        if len(raw) > self.max_body_bytes:
+            return JSONResponse(_rpc_error(None, JsonRpcCode.INVALID_REQUEST, "Request too large"), status_code=413)
         try:
-            raw = await request.body()
-            msg = json.loads(raw)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+            msg = json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+        except (ValueError, UnicodeDecodeError, RecursionError):
             return JSONResponse(_rpc_error(None, JsonRpcCode.PARSE_ERROR, "Parse error"), status_code=400)
 
         if isinstance(msg, list):
@@ -189,6 +220,17 @@ class McpServer:
         if is_notification:
             # notifications/initialized, notifications/cancelled, ... are acknowledged and ignored.
             return Response(status_code=202)
+
+        if not _valid_id(id_):
+            return JSONResponse(_rpc_error(None, JsonRpcCode.INVALID_REQUEST, "id must be a string or integer"),
+                                status_code=400)
+
+        declared_protocol = request.headers.get(PROTOCOL_HEADER)
+        if method != "initialize" and declared_protocol and declared_protocol not in SUPPORTED_MCP_VERSIONS:
+            return JSONResponse(
+                _rpc_error(id_, JsonRpcCode.INVALID_REQUEST, f"Unsupported {PROTOCOL_HEADER}: {declared_protocol}"),
+                status_code=400,
+            )
 
         if not isinstance(params, dict):
             return JSONResponse(_rpc_error(id_, JsonRpcCode.INVALID_PARAMS, "params must be an object"))
@@ -259,7 +301,8 @@ class McpServer:
             out = await handler(parsed, ctx)
         except PaymentRequiredError as exc:
             return JSONResponse(
-                _rpc_error(id_, JsonRpcCode.PAYMENT_REQUIRED, exc.message, exc.challenge), status_code=402
+                _rpc_error(id_, JsonRpcCode.PAYMENT_REQUIRED, exc.message, exc.challenge), status_code=402,
+                headers={"WWW-Authenticate": 'Bearer realm="ashre", error="payment_required"'},
             )
         except AshreError as exc:
             return JSONResponse(_rpc_result(id_, tool_result({"error": exc.to_dict()}, is_error=True)))

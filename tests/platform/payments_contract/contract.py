@@ -83,9 +83,40 @@ async def run_payment_contract(
                       purpose="order", vendor_id="contract-vendor", quote_id="qt_contract")
     assert exc.value.code == ErrorCode.PAYMENT_FAILED
 
-    # idempotency key returns the same intent
+    # idempotency key (scoped per payer) returns the same intent; reuse with other params conflicts
     a = await wallet.pay(amount="3.00", currency="EUR", pay_to=PAY_TO, method="card", payer_id="buyer-a",
                          metadata=META, idempotency_key="idem-contract-1")
     b = await wallet.pay(amount="3.00", currency="EUR", pay_to=PAY_TO, method="card", payer_id="buyer-a",
                          metadata=META, idempotency_key="idem-contract-1")
     assert a.id == b.id
+    with pytest.raises(AshreError) as exc:
+        await wallet.pay(amount="4.00", currency="EUR", pay_to=PAY_TO, method="card", payer_id="buyer-a",
+                         metadata=META, idempotency_key="idem-contract-1")
+    assert exc.value.code == ErrorCode.IDEMPOTENCY_CONFLICT
+    c = await wallet.pay(amount="3.00", currency="EUR", pay_to=PAY_TO, method="card", payer_id="buyer-b",
+                         metadata=META, idempotency_key="idem-contract-1")
+    assert c.id != a.id  # other payer, independent key space
+
+    # refunds: only the destination account can refund, and only succeeded payments
+    with pytest.raises(AshreError) as exc:
+        await gateway_for("acct_other").refund(card.id)
+    assert exc.value.code == ErrorCode.NOT_FOUND
+    refunded = await gw.refund(card.id)
+    assert refunded.status == PaymentIntentStatus.REFUNDED
+    assert (await gw.retrieve(card.id)).status == PaymentIntentStatus.REFUNDED
+    with pytest.raises(AshreError):
+        await gw.refund(card.id)
+
+    # payer binding and method allow-list in verify_intent
+    p2 = await wallet.pay(amount="1.50", currency="EUR", pay_to=PAY_TO, method="upi", payer_id="buyer-a", metadata=META)
+    verify_intent(await gw.retrieve(p2.id), amount="1.50", currency="eur", destination="acct_contract", purpose="order",
+                  vendor_id="contract-vendor", quote_id="qt_contract", payer_id="buyer-a", allowed_methods=["upi", "card"])
+    with pytest.raises(AshreError):
+        verify_intent(await gw.retrieve(p2.id), amount="1.50", currency="EUR", destination="acct_contract",
+                      purpose="order", vendor_id="contract-vendor", quote_id="qt_contract", payer_id="buyer-z")
+    with pytest.raises(AshreError):
+        verify_intent(await gw.retrieve(p2.id), amount="1.50", currency="EUR", destination="acct_contract",
+                      purpose="order", vendor_id="contract-vendor", quote_id="qt_contract", allowed_methods=["card"])
+    with pytest.raises(ValueError):
+        verify_intent(await gw.retrieve(p2.id), amount="1.50", currency="EUR", destination="acct_contract",
+                      purpose="order", vendor_id="contract-vendor")
