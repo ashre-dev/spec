@@ -723,10 +723,11 @@ class Catalog:
         for op in plan.deprecations:
             try:
                 before = self._require_stored(op.sku)
-                if before["status"] == DEPRECATED and before["replaced_by"] == op.replaced_by:
+                same_sunset = op.sunset_at is None or before["sunset_at"] == utc_iso(parse_iso(op.sunset_at))
+                if before["status"] == DEPRECATED and before["replaced_by"] == op.replaced_by and same_sunset:
                     out["unchanged"].append(op.sku)
                     continue
-                self.deprecate(op.sku, replaced_by=op.replaced_by, reason=op.reason or None)
+                self.deprecate(op.sku, replaced_by=op.replaced_by, sunset_at=op.sunset_at, reason=op.reason or None)
                 out["deprecated"].append(op.sku)
             except AshreError as exc:
                 fail("deprecations", op.sku, exc)

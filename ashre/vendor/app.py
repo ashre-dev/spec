@@ -85,7 +85,8 @@ def create_app_from_env() -> FastAPI:
 
     Environment: ``VENDOR`` (seed vendor id, required), ``ASHRE_ADMIN_KEY`` (required),
     ``BASE_URL`` (default ``http://localhost:$PORT``), ``PORT`` (default 8201), ``DB_PATH``
-    (default ``var/<vendor>.db``), ``PSP_URL``, ``SIGNING_SEED`` (base64url; dev key if unset).
+    (default ``var/<vendor>.db``), ``PSP_URL``, ``SIGNING_SEED`` (base64url; dev key if unset),
+    ``ALLOW_PRIVATE_CALLBACKS=1`` (dev stack: allow callbacks to localhost).
     """
     vendor_id = os.environ["VENDOR"]
     port = os.environ.get("PORT", "8201")
@@ -99,5 +100,6 @@ def create_app_from_env() -> FastAPI:
         db_path=db_path,
         signing_seed_b64=os.environ.get("SIGNING_SEED") or None,
         psp_url=os.environ.get("PSP_URL") or None,
+        allow_private_callbacks=os.environ.get("ALLOW_PRIVATE_CALLBACKS", "") in ("1", "true", "yes"),
     )
     return create_vendor_app(config)

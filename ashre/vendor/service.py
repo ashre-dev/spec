@@ -132,7 +132,10 @@ class LazyPspGateway:
                 raise AshreError(ErrorCode.UNAVAILABLE, "PSP gateway is not installed",
                                  {"psp_url": self.base_url}) from exc
             client = self.http_client or httpx.AsyncClient(timeout=10.0)
-            self._inner = PspGateway(self.base_url, self.account_id, client)
+            try:
+                self._inner = PspGateway(base_url=self.base_url, account_id=self.account_id, http_client=client)
+            except TypeError:  # positional-only or differently named parameters
+                self._inner = PspGateway(self.base_url, self.account_id, client)
         return self._inner
 
     async def retrieve(self, payment_reference: str) -> PaymentIntent:
