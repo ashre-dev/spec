@@ -20,7 +20,7 @@ def well_known_router(service: VendorService) -> APIRouter:
 
     @r.post("/.well-known/ashre/challenge")
     async def challenge(body: ChallengeRequest) -> dict[str, Any]:
-        return service.challenge_response(body.nonce)
+        return service.challenge_response(body.nonce, body.audience)
 
     @r.get("/healthz")
     async def healthz() -> dict[str, Any]:

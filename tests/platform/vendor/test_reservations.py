@@ -45,13 +45,13 @@ async def test_reserving_the_same_quote_again_returns_the_same_held_reservation(
     assert h.available("STOVE-01") == 17  # held once, not twice
 
 
-async def test_reserve_after_expiry_creates_a_fresh_hold_while_the_quote_lives(h):
+async def test_reserve_after_hold_expiry_creates_a_fresh_hold_while_the_quote_lives(h):
     quote = h.quote({"STOVE-01": 3})
     first = h.service.reserve(quote["quote_id"], "buyer-1")
     h.clock.advance(seconds=601)
     second = h.service.reserve(quote["quote_id"], "buyer-1")
     assert second.reservation_id != first.reservation_id and second.status == "held"
-    assert second.expires_at == quote["expires_at"]  # capped at the quote's expiry
+    assert second.expires_at == "2027-01-15T10:20:01.000Z"  # may outlive the quote (honour rule)
     assert h.available("STOVE-01") == 17
 
 

@@ -136,9 +136,10 @@ async def test_change_feed_requires_resync_when_since_is_older_than_retention(ma
     assert h.catalog.changes(oldest_kept - 2).resync_required is True
 
 
-async def test_change_feed_requires_resync_when_since_is_ahead_of_vendor(h):
-    feed = h.catalog.changes(h.catalog.version() + 5)
-    assert feed.resync_required is True and feed.events == []
+async def test_change_feed_since_ahead_of_vendor_is_invalid_request(h):
+    with pytest.raises(AshreError) as exc:
+        h.catalog.changes(h.catalog.version() + 1)
+    assert exc.value.code == ErrorCode.INVALID_REQUEST
 
 
 async def test_list_products_pages_in_sku_order_with_opaque_cursor(h):

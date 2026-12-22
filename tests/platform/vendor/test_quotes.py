@@ -59,7 +59,9 @@ async def test_quote_lines_and_totals_use_current_prices(h):
     assert quote["catalog_version"] == h.catalog.version()
     lines = {ln["sku"]: ln for ln in quote["lines"]}
     assert lines["LAMP-01"] == {"sku": "LAMP-01", "name": "Nordlys Headlamp", "quantity": 2, "unit_price": "39.00",
-                                "line_total": "78.00", "product_version": 1, "status": "active", "notice": None}
+                                "line_total": "78.00", "line_discount": "0.00", "product_version": 1,
+                                "status": "active", "replaced_by": None, "sunset_at": None, "notice": None}
+    assert quote["object"] == "quote"
     assert quote["subtotal"] == "127.00" and quote["discount"] == "0.00"
     assert quote["shipping"] == "6.90" and quote["total"] == "133.90"
     assert quote["pay_to"] == {"provider": "ashre-pay-sim", "account_id": h.config.payment.account_id, "psp_url": None}
@@ -107,9 +109,8 @@ async def test_quote_respects_max_lines_and_max_quantity_per_line(make_harness):
     with pytest.raises(AshreError) as exc:
         h.quote({"STOVE-01": 1, "LAMP-01": 1, "BOTTLE-01": 1})
     assert exc.value.code == ErrorCode.INVALID_REQUEST and exc.value.details["max_quote_lines"] == 2
-    with pytest.raises(AshreError) as exc:
-        h.quote({"STOVE-01": 6})
-    assert exc.value.code == ErrorCode.INVALID_REQUEST and exc.value.details["lines"] == {"STOVE-01": 6}
+    (issue,) = rejected_lines(h, {"STOVE-01": 6, "LAMP-01": 5})
+    assert issue["sku"] == "STOVE-01" and issue["reason"] == "quantity_limit" and issue["alternatives"] == []
     assert h.quote({"STOVE-01": 5, "LAMP-01": 5})["subtotal"] == "440.00"
 
 

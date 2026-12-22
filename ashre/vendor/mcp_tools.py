@@ -1,7 +1,8 @@
 """The ten ASHRE commerce tools on an ``ashre.mcp.McpServer`` (PLAN §4.4–§4.5).
 
 Gated tools require ``Authorization: Bearer <access_token>`` from ``redeem_access``; without a
-known, unexpired token the server answers HTTP 402 with a ``PaymentChallenge``.
+known, unexpired token the server answers HTTP 402 with a ``PaymentChallenge``. ``catalog_info``,
+``redeem_access`` and ``order_status`` (authorized by its ``order_token``) are free.
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ def build_mcp_server(service: VendorService) -> McpServer:
         return await service.checkout(params, payer(ctx))
 
     async def order_status(params: m.OrderStatusParams, ctx: CallContext) -> dict:
-        return await service.order_status(params.order_id, payer(ctx))
+        return await service.order_status(params.order_id, params.order_token)
 
     handlers = {
         CATALOG_INFO: catalog_info,

@@ -144,15 +144,15 @@ async def test_bank_transfer_order_is_pending_until_settled_then_confirmed_with_
     order = await h.service.checkout(h.checkout_params(quote, intent.id), "buyer-1")
     assert order["status"] == "pending_payment" and order["receipt"] is None
     assert h.catalog.get_product("STOVE-01").stock == 19  # stock is committed to the order
-    still = await h.service.order_status(order["order_id"], "buyer-1")
+    still = await h.service.order_status(order["order_id"], order["order_token"])
     assert still["status"] == "pending_payment"
     h.clock.advance(hours=4)
     h.ledger.settle(intent.id)
-    settled = await h.service.order_status(order["order_id"], "buyer-1")
+    settled = await h.service.order_status(order["order_id"], order["order_token"])
     assert settled["status"] == "confirmed"
     assert [s["status"] for s in settled["status_history"]] == ["pending_payment", "confirmed"]
     assert verify(settled["receipt"], h.public_jwk) and settled["receipt"]["issued_at"] == "2027-01-15T14:00:00.000Z"
-    again = await h.service.order_status(order["order_id"], "buyer-1")
+    again = await h.service.order_status(order["order_id"], order["order_token"])
     assert again["receipt"] == settled["receipt"]  # issued once
 
 
@@ -161,7 +161,7 @@ async def test_pending_order_is_cancelled_and_stock_restored_when_the_payment_fa
     intent = h.pay_order(quote, method="bank_transfer")
     order = await h.service.checkout(h.checkout_params(quote, intent.id), "buyer-1")
     h.ledger.tamper(intent.id, status=PaymentIntentStatus.FAILED, failure_reason="insufficient_funds")
-    cancelled = await h.service.order_status(order["order_id"], "buyer-1")
+    cancelled = await h.service.order_status(order["order_id"], order["order_token"])
     assert cancelled["status"] == "cancelled" and cancelled["receipt"] is None
     assert h.catalog.get_product("STOVE-01").stock == 20
 
@@ -200,8 +200,11 @@ async def test_checkout_rejects_another_payers_quote(h):
 
 async def test_checkout_rejects_a_shipping_country_different_from_the_quote(h):
     quote = h.quote({"STOVE-01": 1}, ships_to="FI")
-    err = await checkout_error(h, h.checkout_params(quote, h.pay_order(quote).id, country="SE"))
-    assert err.code == ErrorCode.INVALID_REQUEST
+    intent = h.pay_order(quote)
+    err = await checkout_error(h, h.checkout_params(quote, intent.id, country="SE"))
+    assert err.code == ErrorCode.SHIPS_TO_UNSUPPORTED
+    order = await h.service.checkout(h.checkout_params(quote, intent.id), "buyer-1")  # the payment is still usable
+    assert order["status"] == "confirmed"
 
 
 async def test_a_quote_can_be_ordered_only_once(h):

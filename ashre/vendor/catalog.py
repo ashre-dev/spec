@@ -328,23 +328,35 @@ class Catalog:
             next_cursor = encode_cursor(items[-1].sku) if more and items else None
             return ProductPage(items=items, next_cursor=next_cursor, catalog_version=self.version())
 
-    def changes(self, since_version: int, limit: int = 500) -> ChangeFeed:
-        """Events after ``since_version`` in version order.
+    def oldest_retained_version(self) -> int:
+        """Version of the oldest event still kept (``current_version + 1`` when none are kept)."""
+        oldest = self.store.event_oldest_version()
+        return oldest if oldest is not None else self.version() + 1
 
-        ``resync_required`` (with no events) when ``since_version`` is older than the retained
-        history or newer than the current version.
+    def changes(self, since_version: int, limit: int = 500) -> ChangeFeed:
+        """Change feed per PLAN §4.8.
+
+        Events with ``version > since_version`` ascending, at most ``limit``. ``since_version``
+        beyond the current version → ``invalid_request``. When ``since_version < current_version``
+        and ``since_version + 1 < oldest_retained_version`` the history is gone:
+        ``resync_required`` with no events.
         """
         with self.lock:
             current = self.version()
-            oldest = int(self.store.meta_get("oldest_retained_version", "1") or 1)
-            if since_version > current or since_version < oldest - 1:
+            oldest = self.oldest_retained_version()
+            if since_version > current:
+                raise AshreError(ErrorCode.INVALID_REQUEST,
+                                 f"since_version {since_version} is ahead of the current catalog version {current}",
+                                 {"since_version": since_version, "current_version": current})
+            if since_version < current and since_version + 1 < oldest:
                 return ChangeFeed(from_version=since_version, to_version=since_version, current_version=current,
-                                  events=[], has_more=False, resync_required=True)
+                                  oldest_retained_version=oldest, events=[], has_more=False, resync_required=True)
             events = self.store.events_after(since_version, limit)
             to_version = events[-1]["version"] if events else since_version
             return ChangeFeed(
                 from_version=since_version, to_version=to_version, current_version=current,
-                events=[CatalogEvent.model_validate(e) for e in events], has_more=to_version < current,
+                oldest_retained_version=oldest, events=[CatalogEvent.model_validate(e) for e in events],
+                has_more=to_version < current,
             )
 
     def admin_list(self, q: str | None, status: str | None, category: str | None, page: int,
@@ -666,7 +678,7 @@ class Catalog:
             try:
                 outcome, stock_changed = self.upsert(inp, set_stock="stock" in inp.model_fields_set)
             except AshreError as exc:
-                result["errors"].append({"index": index, "sku": inp.sku, "code": exc.code.value,
+                result["errors"].append({"index": index, "sku": inp.sku, "code": str(exc.code),
                                          "message": exc.message, "details": exc.details})
                 continue
             result[outcome] += 1
@@ -689,7 +701,7 @@ class Catalog:
                                "unchanged": [], "errors": []}
 
         def fail(step: str, sku: str, exc: AshreError) -> None:
-            out["errors"].append({"step": step, "sku": sku, "code": exc.code.value, "message": exc.message})
+            out["errors"].append({"step": step, "sku": sku, "code": str(exc.code), "message": exc.message})
 
         for inp in plan.additions:
             try:

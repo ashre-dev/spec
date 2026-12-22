@@ -21,7 +21,6 @@ from ..protocol.models import (
     Currency,
     HttpUrl,
     Money,
-    PaymentMethod,
     PaymentTerms,
     PayTo,
     Policies,
@@ -30,8 +29,6 @@ from ..protocol.models import (
     VendorId,
 )
 from ..seed.models import ShippingPolicy, VolumeTier
-
-DEFAULT_METHODS: list[PaymentMethod] = ["card", "upi", "bank_transfer"]
 
 
 class VendorConfig(BaseModel):
@@ -61,7 +58,10 @@ class VendorConfig(BaseModel):
     contact_email: str | None = None
     homepage: str | None = None
     seed_products: list[ProductInput] | None = None
-    callback_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    callback_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
+    allow_private_callbacks: bool = False
+    """Allow ``callback_url``s on loopback/private/link-local IPs or ``localhost`` (dev stack only)."""
+    max_held_reservations_per_payer: int = Field(default=5, ge=1, le=1000)
 
     @field_validator("base_url")
     @classmethod
@@ -114,6 +114,7 @@ class VendorConfig(BaseModel):
         signing_seed_b64: str | None = None,
         psp_url: str | None = None,
         mcp_path: str = "/mcp",
+        allow_private_callbacks: bool = False,
     ) -> "VendorConfig":
         """Build a config from ``ashre.seed.load_catalog(vendor_id)`` (profile + products).
 
@@ -123,8 +124,6 @@ class VendorConfig(BaseModel):
 
         catalog = load_catalog(vendor_id)
         profile = catalog.profile
-        overrides = dict(profile.policies)
-        token_ttl = int(overrides.pop("token_ttl_seconds", 3600))
         return cls(
             vendor_id=profile.vendor_id,
             name=profile.name,
@@ -135,11 +134,11 @@ class VendorConfig(BaseModel):
             base_url=base_url,
             mcp_path=mcp_path,
             access_price=profile.access_price,
-            access_token_ttl_seconds=token_ttl,
             payment=PaymentTerms(
-                provider="ashre-pay-sim", account_id=profile.account_id, methods=list(DEFAULT_METHODS), psp_url=psp_url
+                provider="ashre-pay-sim", account_id=profile.account_id, methods=list(profile.payment_methods),
+                psp_url=psp_url,
             ),
-            policies=Policies(**overrides),
+            policies=Policies(**profile.policies.as_dict()),
             shipping=profile.shipping,
             volume_discounts=profile.volume_discounts,
             admin_key=admin_key,
@@ -148,4 +147,5 @@ class VendorConfig(BaseModel):
             contact_email=profile.contact_email,
             homepage=profile.homepage,
             seed_products=list(catalog.products),
+            allow_private_callbacks=allow_private_callbacks,
         )

@@ -27,6 +27,8 @@ async def test_tools_list_exposes_all_ten_tools_with_gating(h):
     assert set(tools) == set(TOOL_NAMES) and len(tools) == 10
     for name, tool in tools.items():
         assert tool["_meta"]["ashre/gated"] is (name in GATED_TOOLS)
+    assert {n for n, t in tools.items() if not t["_meta"]["ashre/gated"]} == {"catalog_info", "redeem_access",
+                                                                              "order_status"}
 
 
 async def test_gated_tool_without_token_returns_http_402_with_a_payment_challenge(h):
@@ -46,7 +48,7 @@ async def test_gated_tool_without_token_returns_http_402_with_a_payment_challeng
 async def test_every_gated_tool_requires_paid_access(h, tool):
     args = {
         "search_products": {}, "get_product": {"sku": "STOVE-01"}, "list_products": {},
-        "catalog_changes": {"since_version": 0}, "reserve": {"quote_id": "qt_x"}, "order_status": {"order_id": "o"},
+        "catalog_changes": {"since_version": 0}, "reserve": {"quote_id": "qt_x"},
         "create_quote": {"items": [{"sku": "STOVE-01", "quantity": 1}], "ships_to": "FI"},
         "checkout": {"quote_id": "qt_x", "payment_reference": "pi_x", "idempotency_key": "idem-xxxxx",
                      "shipping": {"name": "A", "line1": "B", "city": "C", "postal_code": "1", "country": "FI"}},
@@ -115,14 +117,20 @@ async def test_redeem_rejects_unsettled_and_declined_payments(h):
     assert exc.value.code == "payment_failed"
 
 
-async def test_order_status_is_scoped_to_the_tokens_payer(h):
+async def test_order_status_is_free_and_authorized_only_by_the_order_token(h):
     order = await h.buy({"STOVE-01": 1}, payer="buyer-1")
-    owner = h.mcp(await h.token("buyer-1"))
-    seen = await owner.call("order_status", {"order_id": order["order_id"]})
+    other = await h.buy({"LAMP-01": 1}, payer="buyer-2")
+    token = order["order_token"]
+    assert isinstance(token, str) and len(token) >= 43  # 32 random bytes, urlsafe
+    anonymous = h.mcp()  # no access token: order_status is not gated
+    seen = await anonymous.call("order_status", {"order_id": order["order_id"], "order_token": token})
     assert seen["order_id"] == order["order_id"] and seen["status"] == "confirmed"
-    stranger = h.mcp(await h.token("buyer-2"))
+    for wrong in ("x" * 43, other["order_token"]):
+        with pytest.raises(ToolError) as exc:
+            await anonymous.call("order_status", {"order_id": order["order_id"], "order_token": wrong})
+        assert exc.value.code == "not_found"
     with pytest.raises(ToolError) as exc:
-        await stranger.call("order_status", {"order_id": order["order_id"]})
+        await anonymous.call("order_status", {"order_id": "ord_000000000000000000000000", "order_token": token})
     assert exc.value.code == "not_found"
 
 

@@ -306,6 +306,11 @@ class VendorStore:
         row = self._one("SELECT COUNT(*) AS n FROM catalog_events")
         return int(row["n"]) if row else 0
 
+    def event_oldest_version(self) -> int | None:
+        """Version of the oldest retained event, or ``None`` when no events are kept."""
+        row = self._one("SELECT MIN(version) AS v FROM catalog_events")
+        return int(row["v"]) if row and row["v"] is not None else None
+
     # ----------------------------------------------------------------- access tokens & payments
 
     def token_insert(self, token_hash: str, payer_id: str, payment_reference: str, expires_at: str,
@@ -398,6 +403,12 @@ class VendorStore:
             (now_ts,),
         )
         return {r["sku"]: int(r["qty"]) for r in rows}
+
+    def reservations_held_by(self, payer_id: str, now_ts: float) -> int:
+        """Held, unexpired reservations of one payer."""
+        row = self._one("SELECT COUNT(*) AS n FROM reservations WHERE payer_id = ? AND status = 'held' AND expires_ts > ?",
+                        (payer_id, now_ts))
+        return int(row["n"]) if row else 0
 
     def reservations_active_count(self, now_ts: float) -> int:
         row = self._one("SELECT COUNT(*) AS n FROM reservations WHERE status = 'held' AND expires_ts > ?", (now_ts,))
