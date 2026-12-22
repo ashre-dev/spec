@@ -6,7 +6,8 @@
     lines = book.lines_for_reorder(order_id)
 
 Only **verified** callbacks whose ``sequence`` is greater than the last applied one change an
-order's status (PLAN §4.13.10); replays and older callbacks are ignored. Every callback is still kept
+order's status (PLAN §4.13.10); replays and older callbacks are ignored. A saved order's own
+``status_sequence`` (from checkout or ``order_status``) counts as applied on the same counter. Every callback is still kept
 in the history (with ``applied`` and a reason) so the console can show rejected or stale updates.
 
 The secret ``order_token`` (which authorizes the free ``order_status`` tool) is stored in its own
@@ -100,7 +101,8 @@ class OrderRecord:
     updated_at: str
     history: list[HistoryEntry] = field(default_factory=list)
     callback_sequence: int = 0
-    """Sequence of the last applied vendor callback (0 = none)."""
+    """Highest status sequence applied: a vendor callback's ``sequence`` or a saved order's
+    ``status_sequence`` (0 = none)."""
     order_token_hint: str | None = None
     """Redacted ``order_token`` (``abc…wxyz``), safe to show; the secret is ``OrderBook.order_token``."""
 
@@ -202,9 +204,12 @@ class OrderBook:
             created = existing["created_at"] if existing else now
             sess = session_id or (existing["session_id"] if existing else None)
             token = token or (existing["order_token"] if existing else None)
-            sequence = existing["callback_sequence"] if existing else 0
+            last = int(existing["callback_sequence"]) if existing else 0
+            # A polled/checkout Order and vendor callbacks share one counter (PLAN §4.13.10): the order's
+            # ``status_sequence`` counts as applied, so a callback replaying it is ignored later.
+            sequence = max(last, model.status_sequence)
             status, status_at, tracking = model.status.value, model.updated_at, model.tracking_number
-            if existing is not None and _RANK[existing["status"]] > _RANK[status]:
+            if existing is not None and (model.status_sequence < last or _RANK[existing["status"]] > _RANK[status]):
                 # A verified callback already moved the order further on; a re-save never rolls it back.
                 status, status_at = existing["status"], existing["status_at"]
             if existing is not None:
