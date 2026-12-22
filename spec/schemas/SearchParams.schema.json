@@ -32,7 +32,12 @@
     "min_price": {
       "anyOf": [
         {
+          "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
           "type": "string"
+        },
+        {
+          "minimum": 0,
+          "type": "number"
         },
         {
           "type": "null"
@@ -44,7 +49,12 @@
     "max_price": {
       "anyOf": [
         {
+          "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$",
           "type": "string"
+        },
+        {
+          "minimum": 0,
+          "type": "number"
         },
         {
           "type": "null"
@@ -66,6 +76,7 @@
     "ships_to": {
       "anyOf": [
         {
+          "pattern": "^[A-Z]{2}$",
           "type": "string"
         },
         {

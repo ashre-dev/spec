@@ -56,10 +56,14 @@
       "$ref": "#/$defs/PaymentIntentStatus"
     },
     "created_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
       "title": "Created At",
       "type": "string"
     },
     "updated_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
       "title": "Updated At",
       "type": "string"
     },

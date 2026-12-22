@@ -7,10 +7,20 @@
       "description": "What paid catalog access costs (the HTTP 402 price).",
       "properties": {
         "price": {
+          "examples": [
+            "18.00"
+          ],
+          "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
           "title": "Price",
           "type": "string"
         },
         "currency": {
+          "enum": [
+            "EUR",
+            "GBP",
+            "INR",
+            "USD"
+          ],
           "title": "Currency",
           "type": "string"
         },
@@ -66,6 +76,8 @@
         "updated_at": {
           "anyOf": [
             {
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
               "type": "string"
             },
             {
@@ -111,6 +123,8 @@
           "title": "Latency Ms"
         },
         "checked_at": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
           "title": "Checked At",
           "type": "string"
         },
@@ -283,6 +297,8 @@
           "type": "string"
         },
         "vendor_id": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
           "title": "Vendor Id",
           "type": "string"
         },
@@ -307,6 +323,8 @@
         },
         "categories": {
           "items": {
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "type": "string"
           },
           "minItems": 1,
@@ -315,6 +333,7 @@
         },
         "ships_to": {
           "items": {
+            "pattern": "^[A-Z]{2}$",
             "type": "string"
           },
           "minItems": 1,
@@ -322,6 +341,12 @@
           "type": "array"
         },
         "currency": {
+          "enum": [
+            "EUR",
+            "GBP",
+            "INR",
+            "USD"
+          ],
           "title": "Currency",
           "type": "string"
         },
@@ -424,16 +449,22 @@
       "$ref": "#/$defs/VendorManifest"
     },
     "registered_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
       "title": "Registered At",
       "type": "string"
     },
     "updated_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
       "title": "Updated At",
       "type": "string"
     },
     "verified_at": {
       "anyOf": [
         {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
           "type": "string"
         },
         {

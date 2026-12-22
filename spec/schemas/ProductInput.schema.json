@@ -5,6 +5,7 @@
   "description": "A product as authored by a merchant (admin API, CSV/JSON import, seed datasets).",
   "properties": {
     "sku": {
+      "pattern": "^[A-Z0-9][A-Z0-9-]{2,47}$",
       "title": "Sku",
       "type": "string"
     },
@@ -21,6 +22,8 @@
       "type": "string"
     },
     "category": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
       "title": "Category",
       "type": "string"
     },
@@ -46,10 +49,20 @@
       "title": "Brand"
     },
     "price": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
       "title": "Price",
       "type": "string"
     },
     "currency": {
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ],
       "title": "Currency",
       "type": "string"
     },
@@ -83,6 +96,7 @@
       "anyOf": [
         {
           "items": {
+            "pattern": "^[A-Z]{2}$",
             "type": "string"
           },
           "type": "array"

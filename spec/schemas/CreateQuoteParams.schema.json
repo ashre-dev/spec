@@ -6,6 +6,7 @@
       "additionalProperties": false,
       "properties": {
         "sku": {
+          "pattern": "^[A-Z0-9][A-Z0-9-]{2,47}$",
           "title": "Sku",
           "type": "string"
         },
@@ -36,6 +37,7 @@
       "type": "array"
     },
     "ships_to": {
+      "pattern": "^[A-Z]{2}$",
       "title": "Ships To",
       "type": "string"
     },

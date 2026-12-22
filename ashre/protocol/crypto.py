@@ -213,13 +213,23 @@ def verify(obj: Mapping[str, Any], keys: Any, *, expected_owner: str | None = No
         return False
 
 
-def verify_signed(raw: Mapping[str, Any], model: type[M], keys: Any, *, expected_owner: str | None = None) -> M:
+def verify_signed(raw: Mapping[str, Any], model: type[M], keys: Any, *, expected_owner: str | None = None,
+                  require_object_tag: bool = False) -> M:
     """Verify the **raw wire object** first, then parse it into ``model``.
 
     Always verify what was received, never a re-serialized model: models may add defaulted fields,
-    which would change the canonical bytes. Raises ``SignatureInvalid``.
+    which would change the canonical bytes. A present ``object`` tag must match the model (type
+    confusion is always refused); ``require_object_tag=True`` also refuses objects without one (spec:
+    signers MUST include it, verifiers SHOULD require it). Raises ``SignatureInvalid``.
     """
     verify_or_raise(raw, keys, expected_owner=expected_owner)
+    tag_field = model.model_fields.get("object")
+    tag = tag_field.default if tag_field is not None and isinstance(tag_field.default, str) else None
+    if tag is not None and "object" in raw and raw.get("object") != tag:
+        raise SignatureInvalid(f"signed object is not a valid {model.__name__}: object tag {raw.get('object')!r} "
+                               f"!= {tag!r} (type confusion)")
+    if tag is not None and require_object_tag and raw.get("object") != tag:
+        raise SignatureInvalid(f"signed object must carry object={tag_field.default!r} (got {raw.get('object')!r})")
     try:
         return model.model_validate(raw)
     except Exception as exc:

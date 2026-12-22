@@ -144,3 +144,21 @@ def test_r0_29_r0_30_quote_lines_carry_discount_and_lifecycle_hints():
     line = m.QuoteLine(sku="A-1", name="n", quantity=10, unit_price="1.00", line_total="10.00", line_discount="0.50",
                        product_version=1, status="deprecated", replaced_by="A-2", sunset_at="2027-02-15T00:00:00.000Z")
     assert line.line_discount == "0.50" and line.replaced_by == "A-2"
+
+
+def test_verify_signed_refuses_type_confusion_and_can_require_tags():
+    receipt_like = KEST.sign({"object": "receipt", "vendor_id": "kestrel-outdoor"})
+    with pytest.raises(SignatureInvalid):
+        verify_signed(receipt_like, m.Quote, KEST.public_jwk())
+    untagged = KEST.sign({"vendor_id": "kestrel-outdoor", "event_id": "e", "sequence": 2, "order_id": "o",
+                          "status": "shipped", "at": "2027-01-15T10:00:00.000Z"})
+    assert verify_signed(untagged, m.OrderCallback, KEST.public_jwk()).sequence == 2
+    with pytest.raises(SignatureInvalid):
+        verify_signed(untagged, m.OrderCallback, KEST.public_jwk(), require_object_tag=True)
+
+
+def test_exported_json_schemas_carry_wire_patterns():
+    schema = m.Quote.model_json_schema()
+    assert schema["properties"]["total"]["pattern"] == m.MONEY_PATTERN
+    assert schema["properties"]["expires_at"]["format"] == "date-time"
+    assert m.ProductInput.model_json_schema()["properties"]["sku"]["pattern"].startswith("^[A-Z0-9]")

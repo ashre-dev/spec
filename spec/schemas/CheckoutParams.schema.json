@@ -43,6 +43,7 @@
           "type": "string"
         },
         "country": {
+          "pattern": "^[A-Z]{2}$",
           "title": "Country",
           "type": "string"
         }

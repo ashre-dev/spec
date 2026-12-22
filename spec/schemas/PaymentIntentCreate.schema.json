@@ -9,6 +9,12 @@
       "type": "integer"
     },
     "currency": {
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ],
       "title": "Currency",
       "type": "string"
     },

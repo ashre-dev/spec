@@ -5,10 +5,20 @@
   "description": "What paid catalog access costs (the HTTP 402 price).",
   "properties": {
     "price": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
       "title": "Price",
       "type": "string"
     },
     "currency": {
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ],
       "title": "Currency",
       "type": "string"
     },
