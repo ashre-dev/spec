@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CategoryCount.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "count": {
+      "title": "Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name",
+    "count"
+  ],
+  "title": "CategoryCount",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

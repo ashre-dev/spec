@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/QuoteLineIssue.schema.json",
+  "additionalProperties": true,
+  "description": "Why one requested line could not be quoted (``quote_rejected`` details).",
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "replaced_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replaced By"
+    },
+    "alternatives": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Alternatives",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sku",
+    "reason",
+    "message"
+  ],
+  "title": "QuoteLineIssue",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

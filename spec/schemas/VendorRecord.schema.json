@@ -1,0 +1,504 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/VendorRecord.schema.json",
+  "$defs": {
+    "AccessTerms": {
+      "additionalProperties": true,
+      "description": "What paid catalog access costs (the HTTP 402 price).",
+      "properties": {
+        "price": {
+          "title": "Price",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "token_ttl_seconds": {
+          "default": 3600,
+          "maximum": 86400,
+          "minimum": 60,
+          "title": "Token Ttl Seconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "price",
+        "currency"
+      ],
+      "title": "AccessTerms",
+      "type": "object"
+    },
+    "CatalogStats": {
+      "additionalProperties": true,
+      "properties": {
+        "version": {
+          "minimum": 0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "product_count": {
+          "minimum": 0,
+          "title": "Product Count",
+          "type": "integer"
+        },
+        "active_count": {
+          "minimum": 0,
+          "title": "Active Count",
+          "type": "integer"
+        },
+        "deprecated_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Deprecated Count",
+          "type": "integer"
+        },
+        "discontinued_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Discontinued Count",
+          "type": "integer"
+        },
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "version",
+        "product_count",
+        "active_count",
+        "digest"
+      ],
+      "title": "CatalogStats",
+      "type": "object"
+    },
+    "HealthReport": {
+      "additionalProperties": true,
+      "properties": {
+        "status": {
+          "enum": [
+            "healthy",
+            "degraded",
+            "unreachable",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Ms"
+        },
+        "checked_at": {
+          "title": "Checked At",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        }
+      },
+      "required": [
+        "status",
+        "checked_at"
+      ],
+      "title": "HealthReport",
+      "type": "object"
+    },
+    "Jwk": {
+      "additionalProperties": true,
+      "properties": {
+        "kty": {
+          "const": "OKP",
+          "default": "OKP",
+          "title": "Kty",
+          "type": "string"
+        },
+        "crv": {
+          "const": "Ed25519",
+          "default": "Ed25519",
+          "title": "Crv",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "string"
+        },
+        "kid": {
+          "title": "Kid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "kid"
+      ],
+      "title": "Jwk",
+      "type": "object"
+    },
+    "PaymentTerms": {
+      "additionalProperties": true,
+      "description": "Where and how buyers pay this vendor.",
+      "properties": {
+        "provider": {
+          "default": "ashre-pay-sim",
+          "title": "Provider",
+          "type": "string"
+        },
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Account Id",
+          "type": "string"
+        },
+        "methods": {
+          "items": {
+            "enum": [
+              "card",
+              "upi",
+              "bank_transfer"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Methods",
+          "type": "array"
+        },
+        "psp_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Psp Url"
+        }
+      },
+      "required": [
+        "account_id"
+      ],
+      "title": "PaymentTerms",
+      "type": "object"
+    },
+    "Policies": {
+      "additionalProperties": true,
+      "properties": {
+        "quote_ttl_seconds": {
+          "default": 900,
+          "maximum": 86400,
+          "minimum": 30,
+          "title": "Quote Ttl Seconds",
+          "type": "integer"
+        },
+        "reservation_ttl_seconds": {
+          "default": 600,
+          "maximum": 86400,
+          "minimum": 30,
+          "title": "Reservation Ttl Seconds",
+          "type": "integer"
+        },
+        "deprecation_notice_days": {
+          "default": 30,
+          "maximum": 3650,
+          "minimum": 0,
+          "title": "Deprecation Notice Days",
+          "type": "integer"
+        },
+        "feed_retention_events": {
+          "default": 5000,
+          "minimum": 10,
+          "title": "Feed Retention Events",
+          "type": "integer"
+        },
+        "max_quote_lines": {
+          "default": 50,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Max Quote Lines",
+          "type": "integer"
+        },
+        "max_quantity_per_line": {
+          "default": 1000,
+          "minimum": 1,
+          "title": "Max Quantity Per Line",
+          "type": "integer"
+        },
+        "returns": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Returns"
+        }
+      },
+      "title": "Policies",
+      "type": "object"
+    },
+    "VendorManifest": {
+      "additionalProperties": true,
+      "description": "Served at ``{origin}/.well-known/ashre.json`` and submitted to the registry.",
+      "properties": {
+        "schema_version": {
+          "const": "0.2.0",
+          "default": "0.2.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "vendor_id": {
+          "title": "Vendor Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Categories",
+          "type": "array"
+        },
+        "ships_to": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Ships To",
+          "type": "array"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "mcp_endpoint": {
+          "title": "Mcp Endpoint",
+          "type": "string"
+        },
+        "access": {
+          "$ref": "#/$defs/AccessTerms"
+        },
+        "payment": {
+          "$ref": "#/$defs/PaymentTerms"
+        },
+        "public_key": {
+          "$ref": "#/$defs/Jwk"
+        },
+        "policies": {
+          "$ref": "#/$defs/Policies"
+        },
+        "catalog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contact_email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contact Email"
+        },
+        "homepage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Homepage"
+        },
+        "verified": {
+          "default": false,
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "vendor_id",
+        "name",
+        "categories",
+        "ships_to",
+        "currency",
+        "mcp_endpoint",
+        "access",
+        "payment",
+        "public_key"
+      ],
+      "title": "VendorManifest",
+      "type": "object"
+    },
+    "VendorStatus": {
+      "enum": [
+        "pending",
+        "verified",
+        "failed",
+        "suspended"
+      ],
+      "title": "VendorStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/VendorStatus"
+    },
+    "verified": {
+      "title": "Verified",
+      "type": "boolean"
+    },
+    "manifest": {
+      "$ref": "#/$defs/VendorManifest"
+    },
+    "registered_at": {
+      "title": "Registered At",
+      "type": "string"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    },
+    "verified_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Verified At"
+    },
+    "verification_error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Verification Error"
+    },
+    "health": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HealthReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "catalog": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CatalogStats"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Score"
+    }
+  },
+  "required": [
+    "vendor_id",
+    "status",
+    "verified",
+    "manifest",
+    "registered_at",
+    "updated_at"
+  ],
+  "title": "VendorRecord",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

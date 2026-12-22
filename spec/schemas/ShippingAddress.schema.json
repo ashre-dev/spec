@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ShippingAddress.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "line1": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Line1",
+      "type": "string"
+    },
+    "line2": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Line2"
+    },
+    "city": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "City",
+      "type": "string"
+    },
+    "postal_code": {
+      "maxLength": 20,
+      "minLength": 1,
+      "title": "Postal Code",
+      "type": "string"
+    },
+    "country": {
+      "title": "Country",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "line1",
+    "city",
+    "postal_code",
+    "country"
+  ],
+  "title": "ShippingAddress",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

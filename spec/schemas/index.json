@@ -1,0 +1,522 @@
+{
+  "protocol_version": "0.2.0",
+  "mcp_protocol_version": "2025-06-18",
+  "generated_by": "scripts/export_schemas.py",
+  "source": "ashre/protocol/models.py",
+  "schemas": [
+    {
+      "name": "AccessGrant",
+      "file": "AccessGrant.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/AccessGrant.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call redeem_access (structuredContent)"
+      ]
+    },
+    {
+      "name": "AccessTerms",
+      "file": "AccessTerms.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/AccessTerms.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "CatalogChangesParams",
+      "file": "CatalogChangesParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CatalogChangesParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call catalog_changes (arguments)"
+      ]
+    },
+    {
+      "name": "CatalogEvent",
+      "file": "CatalogEvent.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CatalogEvent.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "CatalogInfo",
+      "file": "CatalogInfo.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CatalogInfo.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call catalog_info (structuredContent)"
+      ]
+    },
+    {
+      "name": "CatalogInfoParams",
+      "file": "CatalogInfoParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CatalogInfoParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call catalog_info (arguments)"
+      ]
+    },
+    {
+      "name": "CatalogStats",
+      "file": "CatalogStats.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CatalogStats.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "CategoryCount",
+      "file": "CategoryCount.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CategoryCount.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "ChallengeRequest",
+      "file": "ChallengeRequest.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ChallengeRequest.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "POST {origin}/.well-known/ashre/challenge (body)"
+      ]
+    },
+    {
+      "name": "ChallengeResponse",
+      "file": "ChallengeResponse.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ChallengeResponse.schema.json",
+      "kind": "output",
+      "signed": true,
+      "used_by": [
+        "POST {origin}/.well-known/ashre/challenge (response)"
+      ]
+    },
+    {
+      "name": "ChangeFeed",
+      "file": "ChangeFeed.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ChangeFeed.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call catalog_changes (structuredContent)"
+      ]
+    },
+    {
+      "name": "CheckoutParams",
+      "file": "CheckoutParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CheckoutParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call checkout (arguments)"
+      ]
+    },
+    {
+      "name": "CreateQuoteParams",
+      "file": "CreateQuoteParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/CreateQuoteParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call create_quote (arguments)"
+      ]
+    },
+    {
+      "name": "DiscoverResult",
+      "file": "DiscoverResult.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/DiscoverResult.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "GET /v2/vendors"
+      ]
+    },
+    {
+      "name": "GetProductParams",
+      "file": "GetProductParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/GetProductParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call get_product (arguments)"
+      ]
+    },
+    {
+      "name": "HealthReport",
+      "file": "HealthReport.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/HealthReport.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "GET /v2/vendors/{id}/health"
+      ]
+    },
+    {
+      "name": "Jwk",
+      "file": "Jwk.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Jwk.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "KeySet",
+      "file": "KeySet.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/KeySet.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "GET /v2/vendors/{id}/keys"
+      ]
+    },
+    {
+      "name": "ListProductsParams",
+      "file": "ListProductsParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ListProductsParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call list_products (arguments)"
+      ]
+    },
+    {
+      "name": "Order",
+      "file": "Order.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Order.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call checkout (structuredContent)",
+        "tools/call order_status (structuredContent)"
+      ]
+    },
+    {
+      "name": "OrderCallback",
+      "file": "OrderCallback.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/OrderCallback.schema.json",
+      "kind": "output",
+      "signed": true,
+      "used_by": [
+        "POST {callback_url} (body)"
+      ]
+    },
+    {
+      "name": "OrderStatusParams",
+      "file": "OrderStatusParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/OrderStatusParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call order_status (arguments)"
+      ]
+    },
+    {
+      "name": "PayTo",
+      "file": "PayTo.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PayTo.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "PaymentChallenge",
+      "file": "PaymentChallenge.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PaymentChallenge.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "HTTP 402 JSON-RPC error.data"
+      ]
+    },
+    {
+      "name": "PaymentIntent",
+      "file": "PaymentIntent.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PaymentIntent.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "PSP: payment intent resource"
+      ]
+    },
+    {
+      "name": "PaymentIntentCreate",
+      "file": "PaymentIntentCreate.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PaymentIntentCreate.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "PSP: create payment intent (body)"
+      ]
+    },
+    {
+      "name": "PaymentTerms",
+      "file": "PaymentTerms.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/PaymentTerms.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "Policies",
+      "file": "Policies.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Policies.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "Product",
+      "file": "Product.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Product.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call get_product (structuredContent)"
+      ]
+    },
+    {
+      "name": "ProductInput",
+      "file": "ProductInput.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ProductInput.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "POST /admin/products",
+        "POST /admin/import (items)"
+      ]
+    },
+    {
+      "name": "ProductPage",
+      "file": "ProductPage.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ProductPage.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call list_products (structuredContent)"
+      ]
+    },
+    {
+      "name": "ProductSummary",
+      "file": "ProductSummary.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ProductSummary.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "Quote",
+      "file": "Quote.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Quote.schema.json",
+      "kind": "output",
+      "signed": true,
+      "used_by": [
+        "tools/call create_quote (structuredContent)"
+      ]
+    },
+    {
+      "name": "QuoteItem",
+      "file": "QuoteItem.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/QuoteItem.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "QuoteLine",
+      "file": "QuoteLine.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/QuoteLine.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "QuoteLineIssue",
+      "file": "QuoteLineIssue.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/QuoteLineIssue.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "Receipt",
+      "file": "Receipt.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Receipt.schema.json",
+      "kind": "output",
+      "signed": true,
+      "used_by": []
+    },
+    {
+      "name": "RedeemAccessParams",
+      "file": "RedeemAccessParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/RedeemAccessParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call redeem_access (arguments)"
+      ]
+    },
+    {
+      "name": "Reservation",
+      "file": "Reservation.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Reservation.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call reserve (structuredContent)"
+      ]
+    },
+    {
+      "name": "ReservationLine",
+      "file": "ReservationLine.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ReservationLine.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "ReserveParams",
+      "file": "ReserveParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ReserveParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call reserve (arguments)"
+      ]
+    },
+    {
+      "name": "SearchParams",
+      "file": "SearchParams.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/SearchParams.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": [
+        "tools/call search_products (arguments)"
+      ]
+    },
+    {
+      "name": "SearchResult",
+      "file": "SearchResult.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/SearchResult.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "tools/call search_products (structuredContent)"
+      ]
+    },
+    {
+      "name": "ShippingAddress",
+      "file": "ShippingAddress.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/ShippingAddress.schema.json",
+      "kind": "input",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "Signature",
+      "file": "Signature.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/Signature.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "StatusChange",
+      "file": "StatusChange.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/StatusChange.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": []
+    },
+    {
+      "name": "VendorManifest",
+      "file": "VendorManifest.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/VendorManifest.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "GET {origin}/.well-known/ashre.json",
+        "POST /v2/vendors (body)"
+      ]
+    },
+    {
+      "name": "VendorRecord",
+      "file": "VendorRecord.schema.json",
+      "$id": "https://ashre.dev/schemas/0.2.0/VendorRecord.schema.json",
+      "kind": "output",
+      "signed": false,
+      "used_by": [
+        "POST /v2/vendors",
+        "GET /v2/vendors/{id}",
+        "POST /v2/vendors/{id}/verify",
+        "POST /v2/vendors/{id}/refresh"
+      ]
+    }
+  ],
+  "tools": {
+    "catalog_info": {
+      "params": "CatalogInfoParams",
+      "result": "CatalogInfo",
+      "gated": false,
+      "read_only": true
+    },
+    "redeem_access": {
+      "params": "RedeemAccessParams",
+      "result": "AccessGrant",
+      "gated": false,
+      "read_only": false
+    },
+    "search_products": {
+      "params": "SearchParams",
+      "result": "SearchResult",
+      "gated": true,
+      "read_only": true
+    },
+    "get_product": {
+      "params": "GetProductParams",
+      "result": "Product",
+      "gated": true,
+      "read_only": true
+    },
+    "list_products": {
+      "params": "ListProductsParams",
+      "result": "ProductPage",
+      "gated": true,
+      "read_only": true
+    },
+    "catalog_changes": {
+      "params": "CatalogChangesParams",
+      "result": "ChangeFeed",
+      "gated": true,
+      "read_only": true
+    },
+    "create_quote": {
+      "params": "CreateQuoteParams",
+      "result": "Quote",
+      "gated": true,
+      "read_only": false
+    },
+    "reserve": {
+      "params": "ReserveParams",
+      "result": "Reservation",
+      "gated": true,
+      "read_only": false
+    },
+    "checkout": {
+      "params": "CheckoutParams",
+      "result": "Order",
+      "gated": true,
+      "read_only": false
+    },
+    "order_status": {
+      "params": "OrderStatusParams",
+      "result": "Order",
+      "gated": true,
+      "read_only": true
+    }
+  }
+}

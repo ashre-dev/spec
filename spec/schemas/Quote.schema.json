@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Quote.schema.json",
+  "$defs": {
+    "PayTo": {
+      "additionalProperties": true,
+      "description": "Payment destination stamped into challenges and quotes.",
+      "properties": {
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "psp_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Psp Url"
+        }
+      },
+      "required": [
+        "provider",
+        "account_id"
+      ],
+      "title": "PayTo",
+      "type": "object"
+    },
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    },
+    "QuoteLine": {
+      "additionalProperties": true,
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "title": "Unit Price",
+          "type": "string"
+        },
+        "line_total": {
+          "title": "Line Total",
+          "type": "string"
+        },
+        "product_version": {
+          "title": "Product Version",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ProductStatus"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notice"
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "quantity",
+        "unit_price",
+        "line_total",
+        "product_version",
+        "status"
+      ],
+      "title": "QuoteLine",
+      "type": "object"
+    },
+    "Signature": {
+      "additionalProperties": true,
+      "properties": {
+        "alg": {
+          "const": "Ed25519",
+          "default": "Ed25519",
+          "title": "Alg",
+          "type": "string"
+        },
+        "kid": {
+          "title": "Kid",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kid",
+        "value"
+      ],
+      "title": "Signature",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "A signed, price-locked offer. Prices hold until ``expires_at``.",
+  "properties": {
+    "quote_id": {
+      "title": "Quote Id",
+      "type": "string"
+    },
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "catalog_version": {
+      "title": "Catalog Version",
+      "type": "integer"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "ships_to": {
+      "title": "Ships To",
+      "type": "string"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/QuoteLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "subtotal": {
+      "title": "Subtotal",
+      "type": "string"
+    },
+    "discount": {
+      "title": "Discount",
+      "type": "string"
+    },
+    "shipping": {
+      "title": "Shipping",
+      "type": "string"
+    },
+    "total": {
+      "title": "Total",
+      "type": "string"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "expires_at": {
+      "title": "Expires At",
+      "type": "string"
+    },
+    "pay_to": {
+      "$ref": "#/$defs/PayTo"
+    },
+    "buyer_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Buyer Ref"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Signature"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "quote_id",
+    "vendor_id",
+    "catalog_version",
+    "currency",
+    "ships_to",
+    "lines",
+    "subtotal",
+    "discount",
+    "shipping",
+    "total",
+    "created_at",
+    "expires_at",
+    "pay_to"
+  ],
+  "title": "Quote",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": true
+}

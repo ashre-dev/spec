@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Jwk.schema.json",
+  "additionalProperties": true,
+  "properties": {
+    "kty": {
+      "const": "OKP",
+      "default": "OKP",
+      "title": "Kty",
+      "type": "string"
+    },
+    "crv": {
+      "const": "Ed25519",
+      "default": "Ed25519",
+      "title": "Crv",
+      "type": "string"
+    },
+    "x": {
+      "title": "X",
+      "type": "string"
+    },
+    "kid": {
+      "title": "Kid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "x",
+    "kid"
+  ],
+  "title": "Jwk",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

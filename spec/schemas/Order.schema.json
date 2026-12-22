@@ -1,0 +1,400 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Order.schema.json",
+  "$defs": {
+    "OrderStatus": {
+      "enum": [
+        "pending_payment",
+        "confirmed",
+        "packed",
+        "shipped",
+        "delivered",
+        "cancelled"
+      ],
+      "title": "OrderStatus",
+      "type": "string"
+    },
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    },
+    "QuoteLine": {
+      "additionalProperties": true,
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "title": "Unit Price",
+          "type": "string"
+        },
+        "line_total": {
+          "title": "Line Total",
+          "type": "string"
+        },
+        "product_version": {
+          "title": "Product Version",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ProductStatus"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notice"
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "quantity",
+        "unit_price",
+        "line_total",
+        "product_version",
+        "status"
+      ],
+      "title": "QuoteLine",
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": true,
+      "description": "Signed proof of a paid order.",
+      "properties": {
+        "receipt_id": {
+          "title": "Receipt Id",
+          "type": "string"
+        },
+        "order_id": {
+          "title": "Order Id",
+          "type": "string"
+        },
+        "vendor_id": {
+          "title": "Vendor Id",
+          "type": "string"
+        },
+        "quote_id": {
+          "title": "Quote Id",
+          "type": "string"
+        },
+        "payer_id": {
+          "title": "Payer Id",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/QuoteLine"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "subtotal": {
+          "title": "Subtotal",
+          "type": "string"
+        },
+        "discount": {
+          "title": "Discount",
+          "type": "string"
+        },
+        "shipping": {
+          "title": "Shipping",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "payment_reference": {
+          "title": "Payment Reference",
+          "type": "string"
+        },
+        "shipping_address": {
+          "$ref": "#/$defs/ShippingAddress"
+        },
+        "issued_at": {
+          "title": "Issued At",
+          "type": "string"
+        },
+        "signature": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Signature"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "receipt_id",
+        "order_id",
+        "vendor_id",
+        "quote_id",
+        "payer_id",
+        "lines",
+        "subtotal",
+        "discount",
+        "shipping",
+        "total",
+        "currency",
+        "payment_reference",
+        "shipping_address",
+        "issued_at"
+      ],
+      "title": "Receipt",
+      "type": "object"
+    },
+    "ShippingAddress": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "line1": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Line1",
+          "type": "string"
+        },
+        "line2": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line2"
+        },
+        "city": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "City",
+          "type": "string"
+        },
+        "postal_code": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Postal Code",
+          "type": "string"
+        },
+        "country": {
+          "title": "Country",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "line1",
+        "city",
+        "postal_code",
+        "country"
+      ],
+      "title": "ShippingAddress",
+      "type": "object"
+    },
+    "Signature": {
+      "additionalProperties": true,
+      "properties": {
+        "alg": {
+          "const": "Ed25519",
+          "default": "Ed25519",
+          "title": "Alg",
+          "type": "string"
+        },
+        "kid": {
+          "title": "Kid",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kid",
+        "value"
+      ],
+      "title": "Signature",
+      "type": "object"
+    },
+    "StatusChange": {
+      "additionalProperties": true,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/OrderStatus"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "status",
+        "at"
+      ],
+      "title": "StatusChange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "order_id": {
+      "title": "Order Id",
+      "type": "string"
+    },
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/OrderStatus"
+    },
+    "quote_id": {
+      "title": "Quote Id",
+      "type": "string"
+    },
+    "payer_id": {
+      "title": "Payer Id",
+      "type": "string"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/QuoteLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "subtotal": {
+      "title": "Subtotal",
+      "type": "string"
+    },
+    "discount": {
+      "title": "Discount",
+      "type": "string"
+    },
+    "shipping": {
+      "title": "Shipping",
+      "type": "string"
+    },
+    "total": {
+      "title": "Total",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "payment_reference": {
+      "title": "Payment Reference",
+      "type": "string"
+    },
+    "shipping_address": {
+      "$ref": "#/$defs/ShippingAddress"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    },
+    "receipt": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Receipt"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "tracking_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tracking Number"
+    },
+    "status_history": {
+      "items": {
+        "$ref": "#/$defs/StatusChange"
+      },
+      "title": "Status History",
+      "type": "array"
+    }
+  },
+  "required": [
+    "order_id",
+    "vendor_id",
+    "status",
+    "quote_id",
+    "payer_id",
+    "lines",
+    "subtotal",
+    "discount",
+    "shipping",
+    "total",
+    "currency",
+    "payment_reference",
+    "shipping_address",
+    "created_at",
+    "updated_at"
+  ],
+  "title": "Order",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

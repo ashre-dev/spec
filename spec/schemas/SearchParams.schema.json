@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/SearchParams.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Query"
+    },
+    "category": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Category"
+    },
+    "min_price": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Min Price"
+    },
+    "max_price": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Price"
+    },
+    "in_stock": {
+      "default": false,
+      "title": "In Stock",
+      "type": "boolean"
+    },
+    "include_deprecated": {
+      "default": false,
+      "title": "Include Deprecated",
+      "type": "boolean"
+    },
+    "ships_to": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ships To"
+    },
+    "sort": {
+      "default": "relevance",
+      "enum": [
+        "relevance",
+        "price_asc",
+        "price_desc",
+        "newest",
+        "name"
+      ],
+      "title": "Sort",
+      "type": "string"
+    },
+    "page": {
+      "default": 1,
+      "maximum": 10000,
+      "minimum": 1,
+      "title": "Page",
+      "type": "integer"
+    },
+    "page_size": {
+      "default": 20,
+      "maximum": 50,
+      "minimum": 1,
+      "title": "Page Size",
+      "type": "integer"
+    }
+  },
+  "title": "SearchParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

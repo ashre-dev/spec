@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/QuoteLine.schema.json",
+  "$defs": {
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "quantity": {
+      "title": "Quantity",
+      "type": "integer"
+    },
+    "unit_price": {
+      "title": "Unit Price",
+      "type": "string"
+    },
+    "line_total": {
+      "title": "Line Total",
+      "type": "string"
+    },
+    "product_version": {
+      "title": "Product Version",
+      "type": "integer"
+    },
+    "status": {
+      "$ref": "#/$defs/ProductStatus"
+    },
+    "notice": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notice"
+    }
+  },
+  "required": [
+    "sku",
+    "name",
+    "quantity",
+    "unit_price",
+    "line_total",
+    "product_version",
+    "status"
+  ],
+  "title": "QuoteLine",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}
