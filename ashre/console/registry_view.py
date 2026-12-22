@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from ..mcp.client import McpClient, McpError
+from ..netpolicy import UnsafeUrl, check_outbound_url
 from ..protocol.clock import Clock, utc_iso
 from .config import FALLBACK_COUNTRIES, ConsoleConfig, country_name
 from .errors import HostError
@@ -71,6 +72,10 @@ class RegistryView:
     async def live_catalog(self, record: dict[str, Any]) -> dict[str, Any] | None:
         endpoint = (record.get("manifest") or {}).get("mcp_endpoint")
         if not endpoint:
+            return None
+        try:  # registry-listed URLs are third-party input (PLAN §4.13.16)
+            await asyncio.to_thread(check_outbound_url, endpoint, allow_private=self.config.allow_private_urls)
+        except UnsafeUrl:
             return None
         client = McpClient(endpoint, self.http, client_name="ashre-console", timeout=self.config.upstream_timeout,
                            clock=self.clock)

@@ -25,7 +25,8 @@ def console_config(stack: InProcessStack, **overrides: Any) -> ConsoleConfig:
     merchants = {vid: MerchantConfig(vendor_id=vid, origin=h.origin, admin_key=h.admin_key)
                  for vid, h in stack.vendors.items()}
     return ConsoleConfig(registry_url=stack.registry_url, psp_url=stack.psp_url, merchants=merchants,
-                         public_base_url=CONSOLE, payer_id="buyer-console", **overrides)
+                         public_base_url=CONSOLE, payer_id="buyer-console",
+                         **{"allow_private_urls": True, **overrides})
 
 
 def make_console(stack: InProcessStack, agent: Any = None, **overrides: Any) -> Any:
@@ -38,6 +39,7 @@ def make_console(stack: InProcessStack, agent: Any = None, **overrides: Any) -> 
         agent.trust = app.state.trust
         agent.http = stack.http
         agent.registry_url = stack.registry_url
+        agent.keys = {vid: h.service.keypair for vid, h in stack.vendors.items()}
     return app
 
 

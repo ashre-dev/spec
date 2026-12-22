@@ -106,7 +106,7 @@ class FakeBuyerAgent:
 
     def __init__(self, *, clock: Clock, order_book: Any = None, http: Any = None, registry_url: str | None = None,
                  trust: TrustStore | None = None, script: str = "happy", payer_id: str = "buyer-console",
-                 hold_after_start: bool = False) -> None:
+                 hold_after_start: bool = False, keys: dict[str, KeyPair] | None = None) -> None:
         self.clock = clock
         self.order_book = order_book
         self.http = http
@@ -115,6 +115,7 @@ class FakeBuyerAgent:
         self.script = script
         self.payer_id = payer_id
         self.hold_after_start = hold_after_start
+        self.keys: dict[str, KeyPair] = dict(keys or {})
         self._sessions: dict[str, FakeSession] = {}
         self._gates: dict[str, asyncio.Event] = {}
         self._decisions: dict[str, asyncio.Event] = {}
@@ -221,6 +222,10 @@ class FakeBuyerAgent:
                                     source="poll")
 
     # ----------------------------------------------------------------- scripting
+
+    def _key(self, vendor_id: str) -> KeyPair:
+        """The vendor's real signing key when wired to a stack, else its development key."""
+        return self.keys.get(vendor_id) or KeyPair.deterministic(vendor_id)
 
     def _open(self, request: Any, *, mode: str, reorder_of: str | None, vendor_only: str | None = None) -> FakeSession:
         sid = new_id("ses")
@@ -349,7 +354,7 @@ class FakeBuyerAgent:
                  "created_at": utc_iso(self.clock.now()),
                  "expires_at": utc_iso(self.clock.now() + timedelta(seconds=900)),
                  "pay_to": {"provider": "ashre-pay-sim", "account_id": v["account"], "psp_url": None}}
-        signed = KeyPair.deterministic(vid).sign(quote)
+        signed = self._key(vid).sign(quote)
         bad = self.script == "bad_signature" and vid == "voltline-components"
         if bad:
             signed = dict(signed, total="1.00")
@@ -420,7 +425,7 @@ class FakeBuyerAgent:
         order_id = new_id("ord")
         shipping = {"name": "Aino Virtanen", "line1": "Hämeenkatu 1", "city": "Tampere", "postal_code": "33100",
                     "country": s.request.ships_to}
-        key = KeyPair.deterministic(vid)
+        key = self._key(vid)
         receipt = key.sign({"object": "receipt", "receipt_id": new_id("rcpt"), "order_id": order_id, "vendor_id": vid,
                             "quote_id": quote["quote_id"], "payer_id": self.payer_id, "lines": quote["lines"],
                             "subtotal": quote["subtotal"], "discount": quote["discount"],

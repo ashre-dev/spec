@@ -19,6 +19,7 @@ variable                       meaning (default)
 ``ASHRE_PAYER_ID``             buyer payer id (``buyer-console``)
 ``ASHRE_SHIPS_TO``             default country (``FI``)
 ``ASHRE_MERCHANTS``            JSON ``{"vendor-id": {"origin": "...", "admin_key": "...", "name": "..."}}``
+``ASHRE_ALLOW_PRIVATE_URLS``   ``1`` lets the Registry screen read localhost vendors (dev stack)
 =============================  ==============================================================
 """
 
@@ -96,6 +97,9 @@ class ConsoleConfig:
     reorder_plan_timeout: float = 20.0
     """How long ``POST /api/orders/{id}/reorder`` waits for the agent's substitution plan."""
     sse_heartbeat_seconds: float = 15.0
+    allow_private_urls: bool = False
+    """Allow live ``catalog_info`` reads from registry-listed endpoints on localhost/private
+    addresses (``ashre.netpolicy``; the dev stack and in-process tests turn this on)."""
     llm_enabled: bool = False
     console_version: str = "0.2.0"
 
@@ -141,6 +145,7 @@ class ConsoleConfig:
             default_ships_to=env.get("ASHRE_SHIPS_TO", "FI"),
             db_path=env.get("ASHRE_CONSOLE_DB", "var/console.db"),
             mirror_db_path=env.get("ASHRE_MIRROR_DB", "var/console-mirror.db") or None,
+            allow_private_urls=env.get("ASHRE_ALLOW_PRIVATE_URLS", "") in ("1", "true", "yes"),
             llm_enabled=bool(env.get("ANTHROPIC_API_KEY")) and env.get("ASHRE_LLM", "") in ("1", "true", "yes"),
         )
 

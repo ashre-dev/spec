@@ -3,7 +3,6 @@ vendor callback receiver — with genuine orders placed at the real in-process v
 
 from __future__ import annotations
 
-from ashre.protocol.crypto import KeyPair
 from ashre.protocol.ids import new_id
 
 from .conftest import CALLBACK_URL, place_order
@@ -58,7 +57,7 @@ async def test_callback_from_the_vendor_is_verified_and_applied(stack, api, cons
 async def test_callback_receiver_answers_per_contract(stack, api, console):
     placed, _ = await place_order(stack, console, "kestrel-outdoor", KESTREL_SKU)
     oid = placed.order.order_id
-    key = KeyPair.deterministic("kestrel-outdoor")  # the vendor's dev signing key (registry-verified)
+    key = stack.vendors["kestrel-outdoor"].service.keypair  # the vendor's registry-verified key
     callback = key.sign({"object": "order_callback", "event": "order.status_changed", "event_id": new_id("evt"),
                          "sequence": 2, "order_id": oid, "vendor_id": "kestrel-outdoor", "status": "packed",
                          "at": "2027-01-15T11:00:00.000Z", "tracking_number": None})
@@ -82,7 +81,7 @@ async def test_callback_receiver_answers_per_contract(stack, api, console):
     assert order["history"][-1]["applied"] is False and order["history"][-1]["verified"] is False
 
     # signed by another vendor's key → 401
-    forged = KeyPair.deterministic("voltline-components").sign(dict(callback, sequence=4))
+    forged = stack.vendors["voltline-components"].service.keypair.sign(dict(callback, sequence=4))
     assert (await api.post("/api/callbacks/orders", json=forged)).status_code == 401
 
     # missing signature → 401
@@ -90,12 +89,12 @@ async def test_callback_receiver_answers_per_contract(stack, api, console):
     assert (await api.post("/api/callbacks/orders", json=unsigned)).status_code == 401
 
 
-async def test_callback_receiver_rejects_malformed_and_unknown_orders(api):
+async def test_callback_receiver_rejects_malformed_and_unknown_orders(stack, api):
     resp = await api.post("/api/callbacks/orders", json={"hello": "world"})
     assert resp.status_code == 400 and resp.json()["error"]["code"] == "invalid_request"
     resp = await api.request("POST", "/api/callbacks/orders", content=b"{", headers={"content-type": "application/json"})
     assert resp.status_code == 400
-    key = KeyPair.deterministic("kestrel-outdoor")
+    key = stack.vendors["kestrel-outdoor"].service.keypair
     callback = key.sign({"object": "order_callback", "event": "order.status_changed", "event_id": new_id("evt"),
                          "sequence": 2, "order_id": "ord_unknown", "vendor_id": "kestrel-outdoor",
                          "status": "packed", "at": "2027-01-15T11:00:00.000Z"})
