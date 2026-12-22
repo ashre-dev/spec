@@ -331,6 +331,23 @@ created/updated/unchanged/errors), `GET /admin/changes?since=`, `GET /admin/orde
 `POST /admin/orders/{id}/status` (sends signed callback), `GET /admin/stats`,
 `POST /admin/scenarios/{name}` (demo lifecycle scenarios). Plus `GET /healthz`.
 
+### 4.12 Seed dataset interface (`ashre.seed`)
+
+Shared by the design agent (who authors datasets) and the vendor platform (which loads them).
+Models live in `ashre/seed/models.py` (contract, Orchestrator-owned).
+
+- `ashre.seed.available_vendors() -> list[str]`
+- `ashre.seed.load_catalog(vendor_id) -> SeedCatalog` — reads `ashre/seed/data/<vendor_id>.json`,
+  else calls `build_catalog()` in module `ashre.seed.<vendor_id with - → _>` (e.g.
+  `ashre/seed/voltline_components.py`).
+- `SeedCatalog {profile: VendorProfile, products: [ProductInput]}`;
+  `VendorProfile {vendor_id, name, description, categories, ships_to, currency, access_price,
+  account_id, contact_email, homepage, shipping: ShippingPolicy {flat, free_over, per_country},
+  volume_discounts: [VolumeTier {min_quantity, percent}], policies: {Policies overrides}}`.
+- `ashre.seed.scenarios.refresh_plan(vendor_id, products) -> RefreshPlan {name, vendor_id,
+  additions, price_changes: [{sku, price}], deprecations: [{sku, replaced_by, reason}],
+  discontinuations: [...]}`, applied in that order.
+
 ---
 
 ## 5. Repository layout and ownership
@@ -342,12 +359,12 @@ owner.** An agent edits only paths it owns; anything else goes in its report as 
 |---|---|---|
 | `pyproject.toml`, `uv.lock`, `.gitignore`, `CLAUDE.MD`, `README.MD` | Orchestrator | all |
 | `ashre/__init__.py`, `ashre/protocol/**`, `ashre/mcp/**` | Orchestrator | 0 |
-| `ashre/payments/base.py`, `ashre/payments/fake.py`, `ashre/testing.py` | Orchestrator | 0 |
+| `ashre/payments/base.py`, `ashre/payments/fake.py`, `ashre/testing.py`, `ashre/seed/__init__.py`, `ashre/seed/models.py` | Orchestrator | 0 |
 | `tests/platform/conftest.py`, `tests/platform/{protocol,mcp,payments_contract}/**` | Orchestrator | 0 |
 | `planning/PLAN.md`, `planning/VALIDATION.md` | Orchestrator | all |
-| `spec/**` (normative spec, exported JSON Schemas), `scripts/export_schemas.py` | Design | 1–2 |
+| `spec/**` (normative spec, exported JSON Schemas), `scripts/export_schemas.py`, `tests/platform/spec/**` | Design | 1–2 |
 | `planning/design/**` (console UX spec, catalog design notes) | Design | 1 |
-| `ashre/seed/**` (Kestrel dataset, Voltline generator, refresh scenarios), `tests/platform/seed/**` | Design | 1 |
+| `ashre/seed/data/**`, `ashre/seed/voltline_components.py`, `ashre/seed/scenarios.py`, `tests/platform/seed/**` | Design | 1 |
 | `ashre/vendor/**`, `tests/platform/vendor/**` | Dev · Vendor | 1–2 |
 | `ashre/conformance/**`, `tests/platform/conformance/**` | Dev · Vendor | 2 |
 | `ashre/psp/**`, `ashre/payments/psp.py`, `ashre/payments/stripe.py`, `tests/platform/{psp,payments}/**` | Dev · Network | 1 |
