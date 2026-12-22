@@ -396,6 +396,80 @@ async def test_a_request_for_another_country_than_the_address_is_refused(agent, 
         request(ships_to="SE")
 
 
+# --------------------------------------------------------------------------- review R1 fixes
+
+
+async def test_r1_09_access_is_paid_by_card_even_in_a_bank_transfer_session(agent, ledger):
+    session = await ready(agent, request(method="bank_transfer"))
+    assert session.state == S.AWAITING_APPROVAL and session.method == "bank_transfer"
+    access = [i for i in ledger.intents.values() if i.metadata["purpose"] == "access"]
+    assert access and {i.method for i in access} == {"card"}
+
+
+async def test_r1_06_a_vendor_that_does_not_accept_the_order_method_is_skipped_before_paying(agent, registry,
+                                                                                          kestrel, ledger):
+    registry.records[kestrel.vendor_id] = kestrel.record(
+        payment=m.PaymentTerms(account_id=kestrel.account_id, methods=["card", "bank_transfer"]))
+    session = await ready(agent, request(method="upi"))
+    skip = next(s for s in session.skipped if s["vendor_id"] == "kestrel-outdoor")
+    assert "does not accept upi" in skip["message"]
+    assert access_total(ledger, kestrel.account_id) == 0 and sum(kestrel.calls.values()) == 0
+
+
+async def test_r1_21_the_approval_is_granted_only_from_the_verified_quote(agent):
+    session = await ready(agent)
+    offer = session.offers[0]
+    assert offer.verification.ok and offer.verification.value.quote_id == offer.quote_id
+    seen = []
+    real = session.wallet.pay_order
+
+    async def spy(quote, approval, **kw):
+        seen.append((approval, kw))
+        return await real(quote, approval, **kw)
+
+    session.wallet.pay_order = spy
+    await agent.decide(session.id, approve=True, offer_id=offer.offer_id)
+    await agent.wait(session.id, timeout=10)
+    [(approval, kw)] = seen
+    assert approval.verified and approval.signature_kid == offer.signature_kid
+    assert kw["accepted_methods"] == ["card", "upi", "bank_transfer"] and kw["pay_to_account"] == "acct_kestrel_outdoor"
+    assert session.wallet.trust is agent.trust
+
+
+async def test_r1_21_the_wallet_reverifies_the_quote_and_refuses_when_trust_is_gone(agent, registry, kestrel, ledger):
+    session = await ready(agent)
+    registry.records[kestrel.vendor_id] = kestrel.record(verified=False)  # the registry stops vouching
+    agent.trust.invalidate()
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "quote_invalid"
+    assert order_payments(ledger) == []
+
+
+async def test_r1_24_offers_in_another_currency_are_dropped_when_a_budget_is_set(agent, kestrel):
+    kestrel.products["KST-JKT-001"]["currency"] = "USD"
+    session = await ready(agent)
+    assert [o.product["sku"] for o in session.offers] == ["KST-JKT-002"]
+
+
+async def test_r1_02_a_quote_bound_to_an_earlier_access_token_is_requoted_with_a_new_approval(agent, net, kestrel,
+                                                                                            ledger):
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="reserve", times=1,
+                                                   fail={"code": "access_denied", "message": "other token"}))
+    session = await ready(agent)
+    old = session.offers[0]
+    await agent.decide(session.id, approve=True, offer_id=old.offer_id)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.AWAITING_APPROVAL and order_payments(ledger) == []
+    rejected = [e for e in session.events if e.type == E.QUOTE_REJECTED][-1]
+    assert rejected.data["code"] == "access_denied" and rejected.actor == "kestrel-outdoor"
+    fresh = session.offers[0]
+    assert fresh.offer_id != old.offer_id
+    await agent.decide(session.id, approve=True, offer_id=fresh.offer_id)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.COMPLETED and [p.metadata["quote_id"] for p in order_payments(ledger)] == [fresh.quote_id]
+
+
 # --------------------------------------------------------------------------- callbacks, refresh, errors
 
 

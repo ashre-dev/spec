@@ -149,6 +149,19 @@ async def test_saved_status_sequence_counts_as_applied_for_callbacks(book, place
     assert stale.status == m.OrderStatus.SHIPPED and stale.callback_sequence == 3
 
 
+async def test_a_late_callback_never_moves_a_polled_delivered_order_back(book, placed, kestrel, clock):
+    """R1-08: polls and callbacks share one counter; checkout's own status (sequence 1) is applied too."""
+    order, verification, _ = placed
+    order_id = order.order.order_id
+    assert book.save(order.order, raw=order.raw, receipt_verification=verification).callback_sequence == 1
+    assert not book.apply_callback(kestrel.signed_callback(order_id, "confirmed", sequence=1), verified=True).applied
+    delivered = dict(order.raw, status="delivered", status_sequence=3)
+    book.save(m.Order.model_validate(delivered), raw=delivered, receipt_verification=verification, source="poll")
+    late = book.apply_callback(kestrel.signed_callback(order_id, "shipped", sequence=2), verified=True)
+    assert not late.applied and "sequence 2 <= last applied 3" in late.reason
+    assert book.get(order_id).status == m.OrderStatus.DELIVERED
+
+
 async def test_resave_never_rolls_back_a_callback_status(book, placed, kestrel, clock):
     order, verification, _ = placed
     book.save(order.order, raw=order.raw, receipt_verification=verification)

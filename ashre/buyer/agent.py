@@ -48,7 +48,7 @@ from decimal import Decimal
 from typing import Any, Literal, TypeVar
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from ..mcp.client import PaymentRequired, WireRecord
 from ..payments.base import PaymentWallet
@@ -104,9 +104,12 @@ from .wallet import (
     ApprovalRequired,
     BudgetExceeded,
     BuyerWallet,
+    InvalidQuote,
+    MethodNotAccepted,
     PaymentFailed,
     QueryBudget,
     QuoteExpired,
+    UnverifiedQuote,
     WalletError,
 )
 
@@ -307,6 +310,12 @@ class Offer(BaseModel):
     substitution: Substitution | None = None
     substitutions: list[Substitution] = Field(default_factory=list)
     recommended: bool = False
+    _verification: Any = PrivateAttr(default=None)
+
+    @property
+    def verification(self) -> Any:
+        """The ``TrustStore.verify_quote`` result this offer passed (what ``Approval.grant`` requires)."""
+        return self._verification
 
     @property
     def quote_id(self) -> str:
@@ -649,7 +658,7 @@ class BuyerAgent:
         if is_past(offer.expires_at, self.clock):
             s._decision.set_result(_Decision("requote", offer))
             raise OfferExpired(s.id, offer)
-        approval = Approval.grant(offer.raw_quote, clock=self.clock)
+        approval = Approval.grant(offer.raw_quote, clock=self.clock, verified=offer.verification)
         s.decision = {"approve": True, "offer_id": offer.offer_id, "at": self._now()}
         self._set(s, S.PURCHASING)
         self._emit(s, E.APPROVAL_GRANTED, ACTOR_SHOPPER,
@@ -769,7 +778,8 @@ class BuyerAgent:
                      reorder_of: str | None = None) -> BuyerSession:
         sid = new_id("ses")
         now = self._now()
-        wallet = BuyerWallet(self.payment_wallet, req.query_budget, self.payer_id, ACCESS_METHOD, clock=self.clock)
+        wallet = BuyerWallet(self.payment_wallet, req.query_budget, self.payer_id, ACCESS_METHOD, clock=self.clock,
+                             trust=self.trust)
         s = BuyerSession(id=sid, request=req, bus=EventBus(sid, clock=self.clock), wallet=wallet, created_at=now,
                          updated_at=now, method=req.method or self.default_method,
                          max_offers=req.max_offers or self.max_offers, mode=mode, reorder_of=reorder_of)
@@ -962,6 +972,10 @@ class BuyerAgent:
             raise _Skip("error", f"the registry could not confirm {name}'s key ({exc}).")
         if not keys:
             raise _Skip("not_verified", f"the registry serves no verified key for {name}, so it was not contacted.")
+        accepted = record.manifest.payment.methods
+        if s.method not in accepted:  # R1-06: never pay for access to a vendor we could not pay for the order
+            raise _Skip("error", f"{name} does not accept {s.method} payments for orders (it accepts "
+                                 f"{', '.join(accepted)}), so it was not contacted.")
         visit = _Visit(record, VendorSession(record, self.http, on_wire=self._wire_callback(s, vid), clock=self.clock))
         visit.session.on_access = lambda outcome: self._on_access(s, visit, outcome)
         s._visits[vid] = visit
@@ -1217,11 +1231,13 @@ class BuyerAgent:
                    f"Quote {q.quote_id} from {name} is signed by its registry key ({checked.result.kid}).",
                    vendor_id=vid, quote_id=q.quote_id, kid=checked.result.kid, offer_id=q.quote_id)
         subs = list(substitutions or [])
-        return Offer(offer_id=q.quote_id, vendor_id=vid, vendor_name=name, verified=v.record.verified,
-                     product=product, quantity=items[0].quantity,
-                     quote=q, raw_quote=signed.raw, signature_verified=True, signature_kid=checked.result.kid,
-                     expires_at=q.expires_at, rank=rank, score=score, breakdown=breakdown, explanation=explanation,
-                     substitution=subs[0] if subs else None, substitutions=subs)
+        offer = Offer(offer_id=q.quote_id, vendor_id=vid, vendor_name=name, verified=v.record.verified,
+                      product=product, quantity=items[0].quantity,
+                      quote=q, raw_quote=signed.raw, signature_verified=True, signature_kid=checked.result.kid,
+                      expires_at=q.expires_at, rank=rank, score=score, breakdown=breakdown, explanation=explanation,
+                      substitution=subs[0] if subs else None, substitutions=subs)
+        offer._verification = checked
+        return offer
 
     def _quote_problem(self, s: BuyerSession, v: _Visit, q: Quote, items: list[QuoteItem]) -> tuple[str, str] | None:
         """Why a signed quote must still not be offered (it is the vendor's word, checked against ours)."""
@@ -1250,6 +1266,9 @@ class BuyerAgent:
                 dec(q.subtotal) - dec(q.discount) + dec(q.shipping) != dec(q.total):
             return "error", "its totals do not add up"
         intent = s.intent
+        has_budget = intent is not None and (intent.max_price is not None or intent.min_price is not None)
+        if s.mode == "shop" and has_budget and q.currency != intent.currency:
+            return "error", f"it is priced in {q.currency} and the budget is in {intent.currency} (no conversion)"
         if s.mode == "shop" and intent is not None and intent.max_price is not None and q.currency == intent.currency:
             for line in q.lines:
                 if dec(line.unit_price) > dec(intent.max_price):
@@ -1324,12 +1343,19 @@ class BuyerAgent:
         """
         v = s._visits[offer.vendor_id]
         vs, vid, name, q = v.session, v.vendor_id, v.name, offer.quote
+        payment_terms = v.record.manifest.payment
         try:
+            # Renew an expired access token *before* reserving: quotes are bound to the token that
+            # created them (§4.13.12), so a renewed token means a fresh quote, never a failed checkout.
+            await vs.ensure_access(s.wallet)
             rsv: Reservation = await vs.reserve(q.quote_id)
         except VendorToolError as exc:
-            if exc.code == "quote_expired":
-                await self._requote(s, offer, "expired", f"{name} says quote {q.quote_id} expired; asking for a "
-                                                         f"fresh quote.", actor=vid)
+            if exc.code in ("quote_expired", "access_denied"):
+                why = ("expired" if exc.code == "quote_expired"
+                       else "belongs to an earlier access token (access was renewed)")
+                await self._requote(s, offer, "expired" if exc.code == "quote_expired" else "error",
+                                    f"{name} says quote {q.quote_id} {why}; asking for a fresh quote.", actor=vid,
+                                    code=exc.code)
                 return False
             raise _Failure("reservation_failed", f"{name} could not hold stock for quote {q.quote_id} "
                                                  f"({exc.code}: {exc.message}); nothing was paid.")
@@ -1340,14 +1366,19 @@ class BuyerAgent:
                                                f"{rsv.expires_at}.", vendor=vid, vendor_id=vid,
                    reservation_id=rsv.reservation_id, quote_id=q.quote_id, expires_at=rsv.expires_at)
         try:
-            await vs.ensure_access(s.wallet)  # never pay for an order we could not then check out
-            payment = await s.wallet.pay_order(offer.raw_quote, approval, method=s.method)
+            payment = await s.wallet.pay_order(offer.raw_quote, approval, method=s.method,
+                                               accepted_methods=payment_terms.methods,
+                                               pay_to_account=payment_terms.account_id)
         except QuoteExpired:
             await self._requote(s, offer, "expired", f"Quote {q.quote_id} expired before payment; asking for a "
                                                      f"fresh quote.")
             return False
         except ApprovalRequired as exc:
             raise _Failure("approval_mismatch", f"Refused to pay: {exc}.")
+        except MethodNotAccepted as exc:
+            raise _Failure("method_not_accepted", f"Refused to pay {name}: {exc}; nothing was charged.")
+        except (InvalidQuote, UnverifiedQuote) as exc:
+            raise _Failure("quote_invalid", f"Refused to pay {name}: {exc}; nothing was charged.")
         except PaymentFailed as exc:
             raise _Failure("payment_failed", f"The {s.method} payment of {q.total} {q.currency} to {name} was "
                                              f"{exc.intent.status.value} ({exc.intent.failure_reason or 'no reason'});"

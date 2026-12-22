@@ -4,8 +4,9 @@
 
 ``rewrite`` receives the tool's ``structuredContent`` (successful results only) and returns the
 replacement; ``challenge`` rewrites the ``PaymentChallenge`` of an HTTP 402 answer; ``before`` runs
-before the request reaches the vendor (e.g. to move a ``FrozenClock``). ``times`` limits how many
-calls are tampered with. Used by the buyer-agent unit tests and the e2e abuse scenarios (S8).
+before the request reaches the vendor (e.g. to move a ``FrozenClock``); ``fail`` answers with a tool
+error ``{code, message, details}`` instead of calling the vendor. ``times`` limits how many calls
+are tampered with. Used by the buyer-agent unit tests and the e2e abuse scenarios (S8).
 """
 
 from __future__ import annotations
@@ -25,9 +26,11 @@ class ToolTamper:
         rewrite: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         challenge: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         before: Callable[[dict[str, Any]], None] | None = None,
+        fail: dict[str, Any] | None = None,
         times: int | None = None,
     ) -> None:
         self.app = app
+        self.fail = fail
         self.tool = tool
         self.rewrite = rewrite
         self.challenge = challenge
@@ -69,6 +72,17 @@ class ToolTamper:
         self.hits += 1
         if self.before is not None:
             self.before(request)
+        if self.fail is not None:  # answer with a tool error; the vendor never sees the call
+            error = {"error": {"code": self.fail.get("code", "internal_error"), "message": self.fail.get("message", ""),
+                               "details": self.fail.get("details", {})}}
+            out = json.dumps({"jsonrpc": "2.0", "id": request.get("id"), "result": {
+                "content": [{"type": "text", "text": json.dumps(error)}], "structuredContent": error,
+                "isError": True}}).encode("utf-8")
+            await send({"type": "http.response.start", "status": 200,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(out)).encode("ascii"))]})
+            await send({"type": "http.response.body", "body": out, "more_body": False})
+            return
         if self.rewrite is None and self.challenge is None:
             await self.app(scope, replay, send)
             return
