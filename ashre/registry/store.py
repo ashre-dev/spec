@@ -1,7 +1,11 @@
 """SQLite persistence for registry v2 (PLAN §8)::
 
     vendors(vendor_id PK, manifest_json, status, verified_at, registered_at, updated_at,
-            verification_error, health_json, catalog_json)
+            verification_error, health_json, catalog_json, pending_manifest_json)
+
+``manifest_json`` is the manifest the registry serves. ``pending_manifest_json`` holds an update
+submitted for an already-verified vendor; it is served only as ``pending_manifest`` (informational)
+until a successful verification promotes it (PLAN §4.3, R0-01).
 
 One connection guarded by an ``RLock``. ``VendorRecord.verified`` and ``manifest.verified`` are
 always derived from ``status`` on read, so no stored or caller-supplied flag can claim verification.
@@ -27,7 +31,8 @@ CREATE TABLE IF NOT EXISTS vendors (
     updated_at         TEXT NOT NULL,
     verification_error TEXT,
     health_json        TEXT,
-    catalog_json       TEXT
+    catalog_json       TEXT,
+    pending_manifest_json TEXT
 );
 """
 
@@ -49,6 +54,9 @@ class RegistryStore:
         self._lock = threading.RLock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(vendors)")}
+            if "pending_manifest_json" not in columns:  # files created before the R0 revision
+                self._conn.execute("ALTER TABLE vendors ADD COLUMN pending_manifest_json TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -60,13 +68,22 @@ class RegistryStore:
         verified = status == VendorStatus.VERIFIED
         manifest = VendorManifest.model_validate(json.loads(row["manifest_json"]))
         manifest = manifest.model_copy(update={"verified": verified})
+        pending = None
+        if row["pending_manifest_json"]:
+            pending = VendorManifest.model_validate(json.loads(row["pending_manifest_json"]))
         return VendorRecord(
             vendor_id=row["vendor_id"], status=status, verified=verified, manifest=manifest,
             registered_at=row["registered_at"], updated_at=row["updated_at"], verified_at=row["verified_at"],
             verification_error=row["verification_error"],
             health=HealthReport.model_validate(json.loads(row["health_json"])) if row["health_json"] else None,
             catalog=CatalogStats.model_validate(json.loads(row["catalog_json"])) if row["catalog_json"] else None,
+            pending_manifest=pending,
         )
+
+    @staticmethod
+    def pending_manifest(record: VendorRecord) -> VendorManifest | None:
+        """The not-yet-verified update attached to ``record`` (an extra field on ``VendorRecord``)."""
+        return getattr(record, "pending_manifest", None)
 
     def get(self, vendor_id: str) -> VendorRecord | None:
         with self._lock:
@@ -88,7 +105,8 @@ class RegistryStore:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO vendors(vendor_id, manifest_json, status, verified_at, registered_at, updated_at, "
-                "verification_error, health_json, catalog_json) VALUES (?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)",
+                "verification_error, health_json, catalog_json, pending_manifest_json) "
+                "VALUES (?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL)",
                 (manifest.vendor_id, _dump(stored), VendorStatus.PENDING.value, now, now),
             )
             return self.get(manifest.vendor_id)  # type: ignore[return-value]
@@ -104,10 +122,14 @@ class RegistryStore:
         verification_error: str | None = _UNSET,
         health: HealthReport | None = _UNSET,
         catalog: CatalogStats | None = _UNSET,
+        pending_manifest: VendorManifest | None = _UNSET,
     ) -> VendorRecord:
         """Update the given columns. ``now`` (when given) bumps ``updated_at``."""
         sets: list[str] = []
         args: list[Any] = []
+        if pending_manifest is not _UNSET:
+            sets.append("pending_manifest_json = ?")
+            args.append(None if pending_manifest is None else _dump(pending_manifest.model_copy(update={"verified": False})))
         if manifest is not _UNSET:
             sets.append("manifest_json = ?")
             args.append(_dump(manifest.model_copy(update={"verified": False})))

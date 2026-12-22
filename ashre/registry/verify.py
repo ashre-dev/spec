@@ -3,9 +3,15 @@
 1. **Well-known match** — ``GET {origin}/.well-known/ashre.json`` from the vendor's own MCP origin
    (no redirects), parsed as a ``VendorManifest``; ``vendor_id``, ``mcp_endpoint`` and the public key
    (``x`` and ``kid``) must equal the registered manifest.
-2. **Key challenge** — ``POST {origin}/.well-known/ashre/challenge`` with a fresh registry nonce; the
-   ``ChallengeResponse`` must echo ``vendor_id``, ``nonce`` and ``purpose``, carry a ``signed_at``
-   within ±``CLOCK_SKEW_SECONDS`` of the registry clock, and be signed by the **registered** key.
+2. **Key challenge** — ``POST {origin}/.well-known/ashre/challenge`` with ``{nonce, audience}`` (a
+   fresh registry nonce and the registry's id); the ``ChallengeResponse`` must echo ``vendor_id``,
+   ``nonce``, ``purpose`` and ``audience``, carry the vendor's **own** ``mcp_endpoint`` equal to the
+   endpoint being verified, a ``signed_at`` within ±``CLOCK_SKEW_SECONDS`` of the registry clock, and
+   be signed by the **registered** key.
+
+The endpoint binding defeats a relaying attacker (R0-01): someone who registers a genuine vendor's
+public key with their own endpoint can forward the challenge to the genuine vendor, but the genuine
+vendor signs its own endpoint, which then does not match.
 
 Every failure raises ``VerificationFailed`` with a stable machine-readable ``reason`` (listed in
 ``REASONS``) and a human message; ``str(exc)`` is ``"<reason>: <message>"``.
@@ -23,7 +29,7 @@ from ..protocol.clock import Clock, parse_iso
 from ..protocol.crypto import verify_or_raise
 from ..protocol.errors import SignatureInvalid
 from ..protocol.ids import new_nonce
-from ..protocol.models import ChallengeResponse, Jwk, VendorManifest
+from ..protocol.models import ChallengeRequest, ChallengeResponse, Jwk, VendorManifest
 
 CLOCK_SKEW_SECONDS = 300
 CHALLENGE_PURPOSE = "ashre-registry-verification"
@@ -33,8 +39,9 @@ REASONS = (
     "well_known_vendor_id_mismatch", "well_known_endpoint_mismatch", "well_known_key_mismatch",
     "challenge_unreachable", "challenge_http_error", "challenge_invalid",
     "challenge_vendor_id_mismatch", "challenge_purpose_mismatch", "challenge_nonce_mismatch",
-    "challenge_stale", "challenge_signature_invalid",
+    "challenge_endpoint_mismatch", "challenge_audience_mismatch", "challenge_stale", "challenge_signature_invalid",
 )
+DEFAULT_REGISTRY_ID = "ashre-registry"
 IDENTITY_MISMATCH = frozenset({"well_known_vendor_id_mismatch", "well_known_endpoint_mismatch", "well_known_key_mismatch"})
 """Reasons proving the vendor's origin no longer serves the registered identity."""
 
@@ -94,16 +101,18 @@ def match_well_known(registered: VendorManifest, served: VendorManifest) -> None
                                  f"{registered.public_key.kid!r}")
 
 
-async def run_key_challenge(manifest: VendorManifest, http: httpx.AsyncClient, clock: Clock,
+async def run_key_challenge(manifest: VendorManifest, http: httpx.AsyncClient, clock: Clock, *,
+                            registry_id: str = DEFAULT_REGISTRY_ID,
                             nonce: str | None = None) -> tuple[dict[str, Any], str, str]:
-    """Ask the vendor to sign a fresh nonce; verify against the registered key.
+    """Ask the vendor to sign a fresh nonce for ``registry_id``; verify against the registered key.
 
     Returns ``(challenge_response, nonce, kid)``.
     """
     nonce = nonce or new_nonce()
     url = manifest.challenge_url
+    request = ChallengeRequest(nonce=nonce, audience=registry_id)
     try:
-        resp = await http.post(url, json={"nonce": nonce}, follow_redirects=False)
+        resp = await http.post(url, json=request.model_dump(mode="json"), follow_redirects=False)
     except httpx.HTTPError as exc:
         raise VerificationFailed("challenge_unreachable", f"POST {url} failed: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
@@ -125,6 +134,13 @@ async def run_key_challenge(manifest: VendorManifest, http: httpx.AsyncClient, c
                                  f"challenge purpose {body.get('purpose')!r}, expected {CHALLENGE_PURPOSE!r}")
     if body.get("nonce") != nonce:
         raise VerificationFailed("challenge_nonce_mismatch", "challenge response does not echo the registry nonce")
+    if body.get("mcp_endpoint") != manifest.mcp_endpoint:
+        raise VerificationFailed("challenge_endpoint_mismatch",
+                                 f"challenge signed for endpoint {body.get('mcp_endpoint')!r}, verifying "
+                                 f"{manifest.mcp_endpoint!r} (relayed challenge?)")
+    if body.get("audience") != registry_id:
+        raise VerificationFailed("challenge_audience_mismatch",
+                                 f"challenge signed for audience {body.get('audience')!r}, expected {registry_id!r}")
     try:
         parsed = ChallengeResponse.model_validate(body)
     except ValidationError as exc:
@@ -144,9 +160,9 @@ async def run_key_challenge(manifest: VendorManifest, http: httpx.AsyncClient, c
 
 
 async def verify_vendor(manifest: VendorManifest, http: httpx.AsyncClient, clock: Clock, *,
-                        nonce: str | None = None) -> VerificationOutcome:
-    """Run both checks against the registered ``manifest``. Raises ``VerificationFailed``."""
+                        registry_id: str = DEFAULT_REGISTRY_ID, nonce: str | None = None) -> VerificationOutcome:
+    """Run both checks against the candidate ``manifest``. Raises ``VerificationFailed``."""
     served = await fetch_well_known(manifest, http)
     match_well_known(manifest, served)
-    body, used_nonce, kid = await run_key_challenge(manifest, http, clock, nonce)
+    body, used_nonce, kid = await run_key_challenge(manifest, http, clock, registry_id=registry_id, nonce=nonce)
     return VerificationOutcome(well_known=served, challenge=body, nonce=used_nonce, kid=kid)

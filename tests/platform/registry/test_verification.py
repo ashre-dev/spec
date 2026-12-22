@@ -1,8 +1,11 @@
 """Registry v2 (M4): verification = well-known match + signed key challenge (PLAN §2.3)."""
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from ashre.protocol.crypto import verify as verify_sig
+from ashre.registry import create_registry_app
 from ashre.testing import test_keypair
 
 from .conftest import assert_error
@@ -37,7 +40,7 @@ async def test_verification_adopts_manifest_served_by_vendor_origin(env, kestrel
 
 async def verify_fails(env, vendor, reason):
     r = await env.verify(vendor.vendor_id)
-    err = assert_error(r, 422, "invalid_request")
+    err = assert_error(r, 422, "verification_failed")
     assert err["details"]["reason"] == reason, err
     assert err["details"]["verification_error"].startswith(f"{reason}: ")
     assert err["details"]["record"]["status"] == "failed"
@@ -193,3 +196,104 @@ async def test_suspended_vendor_cannot_be_verified(env, kestrel):
     assert_error(await env.verify("kestrel-outdoor"), 409, "conflict")
     rec = (await env.register(kestrel, mcp_endpoint="http://kestrel-outdoor.test/new")).json()
     assert rec["status"] == "suspended"  # re-registering never lifts a suspension
+
+
+# ---------------------------------------------------------------- relay defence (R0-01) and pending updates
+
+
+def mount_relay_attacker(env, genuine, origin="http://evil.test"):
+    """An attacker origin that serves the genuine vendor's manifest with its own endpoint and relays
+    the registry's challenge to the genuine vendor's public challenge endpoint."""
+    doctored = genuine.manifest(mcp_endpoint=f"{origin}/mcp")
+    app = FastAPI()
+
+    @app.get("/.well-known/ashre.json")
+    async def well_known():
+        return doctored
+
+    @app.post("/.well-known/ashre/challenge")
+    async def relay(request: Request):
+        upstream = await env.http.post(f"{genuine.origin}/.well-known/ashre/challenge", json=await request.json())
+        return JSONResponse(upstream.json(), status_code=upstream.status_code)
+
+    env.transport.mount(origin, app)
+    return doctored
+
+
+async def test_verify_rejects_relayed_challenge(env, kestrel):
+    doctored = mount_relay_attacker(env, kestrel)
+    assert (await env.post("/v2/vendors", json=doctored)).status_code == 201
+    rec = await verify_fails(env, kestrel, "challenge_endpoint_mismatch")
+    assert kestrel.nonces and kestrel.audiences == ["ashre-registry"]  # the relay really reached the vendor
+    assert rec["manifest"]["mcp_endpoint"] == "http://evil.test/mcp"
+
+
+async def test_relayed_update_of_verified_vendor_is_discarded_and_vendor_stays_verified(env, kestrel):
+    verified = await env.onboard(kestrel)
+    doctored = mount_relay_attacker(env, kestrel)
+    parked = (await env.post("/v2/vendors", json=doctored)).json()
+    assert parked["status"] == "verified" and parked["pending_manifest"]["mcp_endpoint"] == "http://evil.test/mcp"
+    err = assert_error(await env.verify("kestrel-outdoor"), 422, "verification_failed")
+    assert err["details"]["reason"] == "challenge_endpoint_mismatch"
+    assert err["details"]["pending_update_discarded"] is True
+    rec = (await env.get("/v2/vendors/kestrel-outdoor")).json()
+    assert rec["status"] == "verified" and rec["verified_at"] == verified["verified_at"]
+    assert rec["manifest"]["mcp_endpoint"] == kestrel.mcp_endpoint and rec["pending_manifest"] is None
+    assert rec["verification_error"] is None
+    assert (await env.get("/v2/vendors/kestrel-outdoor/keys")).status_code == 200
+
+
+async def test_challenge_signed_for_other_endpoint_fails(env, kestrel):
+    await env.register(kestrel)
+    kestrel.challenge_patch = {"mcp_endpoint": "http://elsewhere.test/mcp"}
+    await verify_fails(env, kestrel, "challenge_endpoint_mismatch")
+
+
+async def test_challenge_without_endpoint_fails(env, kestrel):
+    await env.register(kestrel)
+    kestrel.challenge_patch = {"mcp_endpoint": None}
+    await verify_fails(env, kestrel, "challenge_endpoint_mismatch")
+
+
+async def test_challenge_for_other_audience_fails(env, kestrel):
+    await env.register(kestrel)
+    kestrel.challenge_patch = {"audience": "rogue-registry"}
+    await verify_fails(env, kestrel, "challenge_audience_mismatch")
+
+
+async def test_challenge_audience_is_the_configured_registry_id(env, kestrel, clock):
+    other = create_registry_app(clock=clock, http_client=env.http, registry_id="https://registry.example")
+    env.transport.mount("http://registry2.test", other)
+    await env.http.post("http://registry2.test/v2/vendors", json=kestrel.manifest())
+    r = await env.http.post("http://registry2.test/v2/vendors/kestrel-outdoor/verify")
+    assert r.status_code == 200 and kestrel.audiences == ["https://registry.example"]
+    other.state.store.close()
+
+
+async def test_pending_update_is_promoted_by_successful_verify(env, kestrel):
+    await env.onboard(kestrel)
+    kestrel.fields["description"] = "Now with ski gear."
+    await env.register(kestrel)
+    rec = (await env.verify("kestrel-outdoor")).json()
+    assert rec["status"] == "verified" and rec["pending_manifest"] is None
+    assert rec["manifest"]["description"] == "Now with ski gear."
+
+
+async def test_vendor_moving_its_endpoint_is_verified_at_the_new_endpoint(env, kestrel):
+    await env.onboard(kestrel)
+    await env.get("/v2/vendors/kestrel-outdoor/health")
+    kestrel.endpoint_override = "http://kestrel-outdoor.test/mcp-v2"
+    parked = (await env.register(kestrel)).json()
+    assert parked["manifest"]["mcp_endpoint"] == "http://kestrel-outdoor.test/mcp"
+    rec = (await env.verify("kestrel-outdoor")).json()
+    assert rec["manifest"]["mcp_endpoint"] == "http://kestrel-outdoor.test/mcp-v2" and rec["status"] == "verified"
+    assert rec["health"] is None  # the previous probe was for the old endpoint
+
+
+async def test_unreachable_pending_endpoint_is_discarded_without_unverifying(env, kestrel):
+    await env.onboard(kestrel)
+    await env.register(kestrel, mcp_endpoint="http://nowhere.test/mcp")
+    err = assert_error(await env.verify("kestrel-outdoor"), 422, "verification_failed")
+    assert err["details"]["reason"] == "well_known_unreachable"
+    rec = (await env.get("/v2/vendors/kestrel-outdoor")).json()
+    assert rec["status"] == "verified" and rec["pending_manifest"] is None

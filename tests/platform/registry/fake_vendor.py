@@ -39,6 +39,7 @@ class FakeVendor:
         self.origin = origin
         self.clock = clock
         self.key: KeyPair = test_keypair(vendor_id)
+        self.endpoint_override: str | None = None
         self.fields: dict[str, Any] = {
             "name": name or vendor_id.replace("-", " ").title(),
             "description": description,
@@ -61,11 +62,13 @@ class FakeVendor:
         self.sign_challenge = True
         self.mcp_status: int | None = None
         self.nonces: list[str] = []
+        self.audiences: list[str | None] = []
         self.app = self._build()
 
     @property
     def mcp_endpoint(self) -> str:
-        return f"{self.origin}/mcp"
+        """The endpoint from the vendor's own configuration (``endpoint_override`` simulates a move)."""
+        return self.endpoint_override or f"{self.origin}/mcp"
 
     def catalog(self) -> dict[str, Any]:
         return {"version": self.catalog_version, "product_count": self.product_count,
@@ -128,9 +131,13 @@ class FakeVendor:
         @app.post("/.well-known/ashre/challenge")
         async def challenge(req: m.ChallengeRequest) -> JSONResponse:
             self.nonces.append(req.nonce)
+            self.audiences.append(req.audience)
             signed_at = self.clock.now() + timedelta(seconds=self.signed_at_offset)
-            body: dict[str, Any] = {"vendor_id": self.vendor_id, "nonce": self.echo_nonce or req.nonce,
-                                    "purpose": "ashre-registry-verification", "signed_at": utc_iso(signed_at)}
+            # mcp_endpoint comes from the vendor's own configuration, never from the request (PLAN §4.3).
+            body: dict[str, Any] = {"object": "challenge_response", "vendor_id": self.vendor_id,
+                                    "nonce": self.echo_nonce or req.nonce, "purpose": "ashre-registry-verification",
+                                    "mcp_endpoint": self.mcp_endpoint, "audience": req.audience,
+                                    "signed_at": utc_iso(signed_at)}
             body.update(self.challenge_patch)
             if self.sign_challenge:
                 body = self.signing_key.sign(body)

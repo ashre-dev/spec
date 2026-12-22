@@ -56,20 +56,35 @@ async def test_same_key_update_replaces_manifest(env, kestrel, clock):
     assert rec["registered_at"] == "2027-01-15T10:00:00.000Z" and rec["updated_at"] == "2027-01-15T10:01:00.000Z"
 
 
-async def test_same_key_endpoint_change_returns_verified_vendor_to_pending(env, kestrel):
-    await env.onboard(kestrel)
-    r = await env.register(kestrel, mcp_endpoint="http://kestrel-outdoor.test/mcp/v2")
+async def test_update_to_verified_vendor_is_parked_as_pending_manifest(env, kestrel):
+    """PLAN §4.3: the served manifest and verified status stay until the update verifies."""
+    verified = await env.onboard(kestrel)
+    r = await env.register(kestrel, mcp_endpoint="http://evil.test/mcp",
+                           payment={"provider": "ashre-pay-sim", "account_id": "acct_attacker", "methods": ["card"]})
     assert r.status_code == 200
     rec = r.json()
-    assert rec["status"] == "pending" and rec["verified"] is False and rec["verified_at"] is None
-    assert rec["manifest"]["mcp_endpoint"] == "http://kestrel-outdoor.test/mcp/v2"
-    assert_error(await env.get("/v2/vendors/kestrel-outdoor/keys"), 404, "not_found")
+    assert rec["status"] == "verified" and rec["verified"] is True and rec["verified_at"] == verified["verified_at"]
+    assert rec["manifest"]["mcp_endpoint"] == kestrel.mcp_endpoint
+    assert rec["manifest"]["payment"]["account_id"] == "acct_kestrel_outdoor"
+    assert rec["pending_manifest"]["mcp_endpoint"] == "http://evil.test/mcp"
+    assert (await env.get("/v2/vendors/kestrel-outdoor/keys")).status_code == 200
+    found = (await env.get("/v2/vendors", params={"verified": "true"})).json()["vendors"]
+    assert [v["manifest"]["mcp_endpoint"] for v in found] == [kestrel.mcp_endpoint]
+    assert "pending_manifest" not in found[0]  # discovery serves only verified content
 
 
-async def test_same_key_content_change_returns_verified_vendor_to_pending(env, kestrel):
+async def test_unauthenticated_update_cannot_unverify_a_vendor(env, kestrel):
     await env.onboard(kestrel)
-    rec = (await env.register(kestrel, name="Totally Legit Discounts")).json()
-    assert rec["status"] == "pending" and rec["verified"] is False
+    for overrides in ({"name": "Totally Legit Discounts"}, {"mcp_endpoint": "http://x.test/mcp"}, {"ships_to": ["US"]}):
+        assert (await env.register(kestrel, **overrides)).json()["status"] == "verified"
+    assert (await env.get("/v2/vendors/kestrel-outdoor")).json()["manifest"]["name"] == "Kestrel Outdoor Co."
+
+
+async def test_resubmitting_served_manifest_cancels_pending_update(env, kestrel):
+    await env.onboard(kestrel)
+    await env.register(kestrel, description="draft")
+    rec = (await env.register(kestrel)).json()
+    assert rec["status"] == "verified" and rec["pending_manifest"] is None
 
 
 async def test_identical_reregister_keeps_verified_status(env, kestrel, clock):
@@ -77,16 +92,18 @@ async def test_identical_reregister_keeps_verified_status(env, kestrel, clock):
     clock.advance(60)
     rec = (await env.register(kestrel)).json()
     assert rec["status"] == "verified" and rec["verified_at"] == verified["verified_at"]
-    assert rec["updated_at"] == verified["updated_at"]
+    assert rec["updated_at"] == verified["updated_at"] and rec["pending_manifest"] is None
 
 
-async def test_catalog_only_update_keeps_verified_status(env, kestrel, clock):
+async def test_catalog_update_to_verified_vendor_waits_for_verify_or_refresh(env, kestrel, clock):
     await env.onboard(kestrel)
     kestrel.catalog_version = 9
     clock.advance(60)
     rec = (await env.register(kestrel)).json()
-    assert rec["status"] == "verified" and rec["manifest"]["catalog"]["version"] == 9
-    assert rec["updated_at"] == "2027-01-15T10:01:00.000Z"
+    assert rec["status"] == "verified" and rec["manifest"]["catalog"]["version"] == 1
+    assert rec["pending_manifest"]["catalog"]["version"] == 9
+    promoted = (await env.verify("kestrel-outdoor")).json()
+    assert promoted["manifest"]["catalog"]["version"] == 9 and promoted["pending_manifest"] is None
 
 
 async def test_failed_vendor_reregistering_changed_manifest_is_pending_again(env, kestrel):
@@ -110,7 +127,7 @@ async def test_register_rejects_invalid_manifests(env, kestrel):
 async def test_register_rejects_kid_that_does_not_bind_key_material(env, kestrel):
     jwk = dict(kestrel.key.public_jwk(), kid="kestrel-outdoor#0000000000000000")
     err = assert_error(await env.register(kestrel, public_key=jwk), 400, "invalid_request")
-    assert "public_key" in err["message"]
+    assert any("public_key" in e["loc"] for e in err["details"]["errors"])
     assert_error(await env.get("/v2/vendors/kestrel-outdoor"), 404, "not_found")
 
 
@@ -124,6 +141,24 @@ async def test_unknown_vendor_reads_are_404(env):
         assert_error(await env.get(path), 404, "not_found")
     for path in ("/v2/vendors/nobody/verify", "/v2/vendors/nobody/refresh"):
         assert_error(await env.post(path), 404, "not_found")
+
+
+def test_store_migrates_files_created_before_pending_manifest_column(tmp_path):
+    import sqlite3
+
+    from ashre.registry.store import RegistryStore
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE vendors (vendor_id TEXT PRIMARY KEY, manifest_json TEXT NOT NULL, status TEXT NOT NULL, "
+                 "verified_at TEXT, registered_at TEXT NOT NULL, updated_at TEXT NOT NULL, verification_error TEXT, "
+                 "health_json TEXT, catalog_json TEXT)")
+    conn.commit()
+    conn.close()
+    store = RegistryStore(str(db))
+    columns = {r["name"] for r in store._conn.execute("PRAGMA table_info(vendors)")}
+    assert "pending_manifest_json" in columns
+    store.close()
 
 
 async def test_registry_state_persists_in_sqlite_file(tmp_path, clock, kestrel):
