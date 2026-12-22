@@ -23,7 +23,7 @@ class InMemoryPaymentLedger:
     def __init__(self, clock: Clock | None = None) -> None:
         self.clock = clock or SystemClock()
         self.intents: dict[str, PaymentIntent] = {}
-        self._idem: dict[str, str] = {}
+        self._idem: dict[tuple[str, str], tuple[str, tuple]] = {}
 
     # ---- buyer side
     def wallet(self) -> "LedgerWallet":
@@ -37,8 +37,13 @@ class InMemoryPaymentLedger:
     def create(self, *, amount_minor: int, currency: str, destination: str, method: PaymentMethod,
                payer_id: str, metadata: dict[str, str], idempotency_key: str | None = None,
                confirm: bool = True) -> PaymentIntent:
-        if idempotency_key and idempotency_key in self._idem:
-            return self.intents[self._idem[idempotency_key]]
+        fingerprint = (amount_minor, money.check_currency(currency), destination, method, tuple(sorted(metadata.items())))
+        if idempotency_key and (payer_id, idempotency_key) in self._idem:
+            existing_id, existing_fp = self._idem[(payer_id, idempotency_key)]
+            if existing_fp != fingerprint:
+                raise AshreError(ErrorCode.IDEMPOTENCY_CONFLICT,
+                                 "idempotency key reused with different payment parameters")
+            return self.intents[existing_id]
         now = utc_iso(self.clock.now())
         intent = PaymentIntent(
             id=new_id("pi"), amount_minor=amount_minor, currency=money.check_currency(currency),
@@ -47,13 +52,13 @@ class InMemoryPaymentLedger:
         )
         self.intents[intent.id] = intent
         if idempotency_key:
-            self._idem[idempotency_key] = intent.id
+            self._idem[(payer_id, idempotency_key)] = (intent.id, fingerprint)
         return self.confirm(intent.id) if confirm else intent
 
     def confirm(self, intent_id: str) -> PaymentIntent:
         intent = self.intents[intent_id]
         if intent.status != PaymentIntentStatus.REQUIRES_CONFIRMATION:
-            return intent
+            raise AshreError(ErrorCode.CONFLICT, f"payment {intent_id} is {intent.status.value}, not requires_confirmation")
         if intent.payer_id.endswith("-decline"):
             return self._set(intent_id, PaymentIntentStatus.FAILED, "card_declined")
         if intent.method == "bank_transfer":
@@ -105,3 +110,7 @@ class LedgerGateway:
         if intent is None or intent.destination != self.account_id:
             raise AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found")
         return intent
+
+    async def refund(self, payment_reference: str) -> PaymentIntent:
+        await self.retrieve(payment_reference)  # scope check
+        return self.ledger.refund(payment_reference)

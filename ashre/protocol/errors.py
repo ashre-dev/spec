@@ -31,6 +31,8 @@ class ErrorCode(StrEnum):
     PAYMENT_FAILED = "payment_failed"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     RATE_LIMITED = "rate_limited"
+    VERIFICATION_FAILED = "verification_failed"
+    UNAVAILABLE = "unavailable"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -52,9 +54,11 @@ HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.PAYMENT_INVALID: 400,
     ErrorCode.PAYMENT_NOT_SETTLED: 409,
     ErrorCode.PAYMENT_REUSED: 409,
-    ErrorCode.PAYMENT_FAILED: 402,
+    ErrorCode.PAYMENT_FAILED: 422,
     ErrorCode.IDEMPOTENCY_CONFLICT: 409,
     ErrorCode.RATE_LIMITED: 429,
+    ErrorCode.VERIFICATION_FAILED: 422,
+    ErrorCode.UNAVAILABLE: 503,
     ErrorCode.INTERNAL_ERROR: 500,
 }
 
@@ -76,19 +80,20 @@ class AshreError(Exception):
 
     def __init__(self, code: ErrorCode | str, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
-        self.code = ErrorCode(code)
+        # Known codes become ErrorCode members; unknown strings are kept as-is (forward compatible).
+        self.code: ErrorCode | str = ErrorCode(code) if code in ErrorCode._value2member_map_ else str(code)
         self.message = message
         self.details = details or {}
 
     @property
     def http_status(self) -> int:
-        return HTTP_STATUS.get(self.code, 400)
+        return HTTP_STATUS.get(self.code, 400) if isinstance(self.code, ErrorCode) else 400
 
     def to_dict(self) -> dict[str, Any]:
-        return {"code": self.code.value, "message": self.message, "details": self.details}
+        return {"code": str(self.code), "message": self.message, "details": self.details}
 
     def __repr__(self) -> str:
-        return f"AshreError({self.code.value!r}, {self.message!r})"
+        return f"AshreError({str(self.code)!r}, {self.message!r})"
 
 
 class PaymentRequiredError(AshreError):
