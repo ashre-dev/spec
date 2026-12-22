@@ -126,7 +126,9 @@ class InProcessStack:
                 )
             await psp_admin.ensure_account(config.payment.account_id, config.name)
             gateway = PspGateway(PSP_URL, config.payment.account_id, http)
-            app = create_vendor_app(config, clock=clock, http_client=http, gateway=gateway)
+            # The stack is a dev/test harness: it injects the derivable development key explicitly
+            # (vendors refuse to *default* to it outside dev mode, PLAN §4.13.15).
+            app = create_vendor_app(config, clock=clock, http_client=http, gateway=gateway, keypair=config.keypair())
             transport.mount(config.base_url, app)
             stack.vendors[config.vendor_id] = VendorHandle(config.vendor_id, config.base_url, app, config, config.admin_key)
 
