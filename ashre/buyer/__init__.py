@@ -65,13 +65,17 @@ from .wallet import (
     ApprovalRequired,
     BudgetExceeded,
     BuyerWallet,
+    InvalidQuote,
+    MethodNotAccepted,
     PaymentFailed,
     PaymentProcessorError,
     QueryBudget,
     QuoteExpired,
     SpendEntry,
     SpendLedger,
+    UnverifiedQuote,
     WalletError,
+    quote_problems,
 )
 
 __all__ = [
@@ -87,5 +91,6 @@ __all__ = [
     "AccessError", "AccessOutcome", "ChallengeMismatch", "PlacedOrder", "QuoteRejected", "SignedQuote",
     "VendorProtocolError", "VendorSession", "VendorSessionError", "VendorToolError", "VendorUnavailable",
     "Approval", "ApprovalRequired", "BudgetExceeded", "BuyerWallet", "PaymentFailed", "PaymentProcessorError",
-    "QueryBudget", "QuoteExpired", "SpendEntry", "SpendLedger", "WalletError",
+    "QueryBudget", "QuoteExpired", "SpendEntry", "SpendLedger", "WalletError", "InvalidQuote", "MethodNotAccepted",
+    "UnverifiedQuote", "quote_problems",
 ]
