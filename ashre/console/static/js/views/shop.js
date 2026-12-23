@@ -825,7 +825,7 @@ class LiveSession {
       box,
       h("div", { class: "panel-actions" },
         h("button", { id: "view-order", class: "btn btn-primary", type: "button", text: "View order", onclick: () => this.ctx.navigate(`#/orders/${encodeURIComponent(d.order_id)}`) }),
-        this.newSearchButton()),
+        this.newSearchButton("new-search")),
       this.spendLine(),
     ));
     $("#receipt-title")?.focus();

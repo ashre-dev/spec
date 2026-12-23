@@ -1,4 +1,4 @@
-// Read-only JSON viewer built from text nodes (never innerHTML), with light syntax colouring and Copy.
+// Read-only JSON viewer built from text nodes only (no HTML parsing), with light syntax colouring and Copy.
 
 import { copyText, h } from "../dom.js";
 import { ok as toastOk, error as toastError } from "./toast.js";
