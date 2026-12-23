@@ -110,3 +110,28 @@ async def test_unverified_vendor_is_not_trusted(clock):
     assert await trust.discover(ships_to="FI") == []
     assert not await trust.is_trusted("north-gear")
     await stack.aclose()
+
+
+async def test_r1_15_failed_bank_transfer_cancels_the_pending_order_and_releases_stock(stack):
+    """PLAN §4.13.8 through the real PSP: pending_payment → PSP fails the transfer → cancelled, stock back."""
+    trust = TrustStore(stack.registry_url, stack.http, clock=stack.clock)
+    wallet = BuyerWallet(stack.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-bank", method="bank_transfer",
+                         clock=stack.clock)
+    record = (await trust.discover(q="north"))[0]
+    session = VendorSession(record, stack.http, clock=stack.clock)
+    await session.connect()
+    await session.ensure_access(wallet)  # access is always paid instantly (R1-09)
+    signed = await session.quote([{"sku": "NG-HL-300", "quantity": 3}], "FI")
+    assert (await trust.verify_quote(signed.raw, "north-gear")).ok
+    reservation = await session.reserve(signed.quote.quote_id)
+    payment = await wallet.pay_order(signed.raw, Approval.grant(signed.raw, clock=stack.clock))
+    assert payment.status == "processing"
+    placed = await session.checkout(signed.quote.quote_id, payment_reference=payment.id, shipping=SHIP,
+                                    reservation_id=reservation.reservation_id)
+    assert placed.order.status == "pending_payment" and placed.receipt_raw is None
+    assert (await stack.admin("north-gear", "GET", "/admin/products/NG-HL-300")).json()["stock"] == 47
+
+    await stack.psp_admin().fail(payment.id, reason="bank_transfer_returned")
+    status = await session.order_status(placed.order.order_id, placed.order_token)
+    assert status.order.status == "cancelled" and status.order.status_sequence == 2
+    assert (await stack.admin("north-gear", "GET", "/admin/products/NG-HL-300")).json()["stock"] == 50

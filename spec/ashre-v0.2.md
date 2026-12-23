@@ -509,14 +509,15 @@ A gated tool called without a valid access token **MUST** be answered with HTTP 
     "error": "payment_required", "vendor_id": "kestrel-outdoor", "purpose": "access",
     "price": "0.05", "currency": "EUR",
     "pay_to": {"provider": "ashre-pay-sim", "account_id": "acct_kestrel", "psp_url": "http://localhost:8101"},
-    "methods": ["card", "upi", "bank_transfer"], "redeem_tool": "redeem_access",
+    "methods": ["card", "upi"], "redeem_tool": "redeem_access",
     "token_ttl_seconds": 3600, "description": "Catalog access for 60 minutes"
   }}}
 ```
 
-`data` is a `PaymentChallenge`. Its `vendor_id`, `price`, `currency`, `pay_to.account_id`,
-`methods` and `token_ttl_seconds` **MUST** equal the manifest's identity, `access` and `payment`
-terms `[ASHRE-ACC-002]`.
+`data` is a `PaymentChallenge`. Its `vendor_id`, `price`, `currency`, `pay_to.account_id` and
+`token_ttl_seconds` **MUST** equal the manifest's identity, `access` and `payment` terms, and its
+`methods` **MUST** be the instant subset (`card`, `upi`) of the manifest's `payment.methods`, because
+access is paid instantly and never by bank transfer `[ASHRE-ACC-002]`.
 
 **The challenge is not signed.** A buyer agent **MUST** pay a challenge only if its `vendor_id`,
 `price`, `currency` and `pay_to.account_id` equal the `access` and `payment` terms of the
@@ -1148,7 +1149,7 @@ Schema in `spec/schemas/`.
 | ID | Level | Role | Requirement | Test (mode) |
 |---|---|---|---|---|
 | ASHRE-ACC-001 | MUST | Vendor | Gated tool without token → HTTP 402 + `WWW-Authenticate` + `-32040` + `PaymentChallenge`. | Call each of the seven gated tools with valid arguments and no token. (P) |
-| ASHRE-ACC-002 | MUST | Vendor | Challenge terms equal manifest terms. | Compare vendor id, price, currency, account, methods, TTL. (P) |
+| ASHRE-ACC-002 | MUST | Vendor | Challenge terms equal manifest terms; methods are the manifest's instant subset. | Compare vendor id, price, currency, account, TTL; methods ⊆ {card, upi} ∩ manifest methods. (P) |
 | ASHRE-ACC-003 | MUST | Vendor | Invalid or expired tokens → 402 (never 401). | `Authorization: Bearer at_bogus` → 402; with a short TTL or frozen clock, a token past `expires_at` → 402. (P/M) |
 | ASHRE-ACC-004 | MUST | Buyer | Pay a challenge only if it matches the registry-served manifest. | A vendor answers 402 with `pay_to.account_id: acct_attacker` (or a higher price); the buyer pays nothing, emits `vendor.skipped` with the reason. (B) |
 
