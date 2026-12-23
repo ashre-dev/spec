@@ -346,6 +346,72 @@ async def test_a_declined_order_payment_can_be_retried_with_a_fresh_idempotency_
     assert w.ledger.total("order") == Decimal("193.90")
 
 
+async def test_r2_03_transient_processor_failures_reuse_the_idempotency_key(ledger, clock):
+    """PLAN §4.13.19: unavailable / 5xx are retried with the same key; when they persist the error is
+    marked transient and the next call still uses that key (it can never charge twice)."""
+    from ashre.protocol.errors import AshreError, ErrorCode
+
+    keys = []
+    inner = ledger.wallet()
+
+    class Down:
+        failures = 5
+
+        async def pay(self, **kw):
+            keys.append(kw["idempotency_key"])
+            if self.failures:
+                self.failures -= 1
+                raise AshreError(ErrorCode.UNAVAILABLE, "psp down", {"http_status": 502})
+            return await inner.pay(**kw)
+
+    w = BuyerWallet(Down(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock, psp_retries=2)
+    quote = signed_quote(clock)
+    approval = Approval.grant(quote, clock=clock)
+    with pytest.raises(PaymentProcessorError) as exc:
+        await w.pay_order(quote, approval)
+    assert exc.value.transient and exc.value.idempotency_key == f"order-{quote['quote_id']}"
+    paid = await w.pay_order(quote, approval)  # 2 more failures, then it goes through
+    assert paid.status == "succeeded" and set(keys) == {f"order-{quote['quote_id']}"} and len(keys) == 6
+    assert len(ledger.intents) == 1 and len(w.ledger.entries) == 1
+
+    access_keys = []
+
+    class Blip:
+        calls = 0
+
+        async def pay(self, **kw):
+            access_keys.append(kw["idempotency_key"])
+            self.calls += 1
+            if self.calls == 1:
+                raise AshreError(ErrorCode.UNAVAILABLE, "blip")
+            return await inner.pay(**kw)
+
+    a = BuyerWallet(Blip(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock)
+    assert (await a.pay_access(challenge())).status == "succeeded"
+    assert len(access_keys) == 2 and len(set(access_keys)) == 1
+
+
+async def test_r2_08_confirm_refund_asks_the_processor(ledger, clock):
+    class Readable:
+        def __init__(self):
+            self.inner = ledger.wallet()
+
+        async def pay(self, **kw):
+            return await self.inner.pay(**kw)
+
+        async def retrieve(self, ref, payer_id):
+            return ledger.intents[ref]
+
+    w = BuyerWallet(Readable(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock)
+    quote = signed_quote(clock)
+    paid = await w.pay_order(quote, Approval.grant(quote, clock=clock))
+    assert await w.confirm_refund(paid.id) == "not_refunded" and w.ledger.total("order") == Decimal("193.90")
+    ledger.refund(paid.id)
+    assert await w.confirm_refund(paid.id) == "refunded" and w.ledger.total("order") == Decimal("0.00")
+    blind = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock)
+    assert await blind.confirm_refund(paid.id) == "unknown"
+
+
 async def test_concurrent_pay_order_calls_charge_and_record_once(wallet, ledger, clock):
     """R1-22: two concurrent calls for one quote share one payment and one ledger entry."""
     quote = signed_quote(clock)

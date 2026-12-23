@@ -162,7 +162,7 @@ async def test_s8_another_payer_cannot_read_reserve_or_check_out_someone_elses_o
         metadata={"purpose": "order", "vendor_id": order.vendor_id, "quote_id": order.quote_id})
     with pytest.raises(VendorToolError) as exc:
         await mallory.checkout(order.quote_id, payment_reference=own.id, shipping=SHIP_FI)
-    assert exc.value.code in ("quote_not_found", "access_denied")
+    assert exc.value.code == "quote_not_found"  # another payer's quote does not exist for Mallory
 
     # Mallory's own agent knows nothing of Aino's order, and Aino's secrets never left her agent.
     mallory_agent = make_agent(fixture_stack, payer_id="shopper-mallory", callbacks=False)
@@ -170,6 +170,30 @@ async def test_s8_another_payer_cannot_read_reserve_or_check_out_someone_elses_o
     assert token and token not in str(paid.snapshot()) and not mallory_agent.orders()
     result = await mallory_agent.process_callback({"order_id": order.order_id, "vendor_id": order.vendor_id})
     assert not result.known_order and not result.applied
+
+
+async def test_s8_a_quote_is_bound_to_the_access_token_that_created_it(fixture_stack, make_agent):
+    """R1-02 / R2-13 (§4.13.12): Mallory even claims Aino's payer id, with her own access token; the vendor
+    answers ``access_denied`` to reserve and checkout of Aino's quote, and Aino's purchase is unaffected."""
+    agent = make_agent(fixture_stack)
+    session = await shop(agent, POWER_BANK)
+    offer = next(o for o in session.offers if o.vendor_id == "ohm-supply")
+
+    mallory, _ = await vendor_session(fixture_stack, "ohm-supply", "shopper-aino")  # same payer id, own token
+    with pytest.raises(VendorToolError) as exc:
+        await mallory.reserve(offer.quote_id)
+    assert exc.value.code == "access_denied"
+    own = await fixture_stack.wallet().pay(
+        amount=offer.total, currency=offer.currency, pay_to=offer.quote.pay_to, method="card",
+        payer_id="shopper-aino", metadata={"purpose": "order", "vendor_id": "ohm-supply", "quote_id": offer.quote_id})
+    with pytest.raises(VendorToolError) as exc:
+        await mallory.checkout(offer.quote_id, payment_reference=own.id, shipping=SHIP_FI,
+                               idempotency_key=f"mallory-{offer.quote_id}")
+    assert exc.value.code == "access_denied"
+    assert (await fixture_stack.admin("ohm-supply", "GET", "/admin/orders")).json()["items"] == []
+
+    session = await approve(agent, session, offer.offer_id)  # the real buyer's token still works
+    assert session.state == S.COMPLETED and session.order.order.payment_reference != own.id
 
 
 # --------------------------------------------------------------------------- unverified vendor

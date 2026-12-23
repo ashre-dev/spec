@@ -82,11 +82,21 @@ class PaymentProcessorError(WalletError):
     """The payment processor refused the request (``idempotency_conflict``, ``unavailable``, ...).
 
     Idempotency keys are scoped per payer: reusing one with different parameters is a conflict.
+    ``transient`` is True for ``unavailable`` / 5xx / transport failures: the payment **may** have
+    gone through, and repeating the call with the same idempotency key is safe.
     """
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, transient: bool = False,
+                 idempotency_key: str | None = None) -> None:
         super().__init__(f"payment processor refused: {code}: {message}")
         self.code = code
+        self.transient = transient
+        self.idempotency_key = idempotency_key
+
+
+def _transient(exc: AshreError) -> bool:
+    status = exc.details.get("http_status") if isinstance(exc.details, dict) else None
+    return str(exc.code) == "unavailable" or status in (502, 503, 504)
 
 
 class MethodNotAccepted(WalletError):
@@ -291,9 +301,13 @@ class BuyerWallet:
         clock: Clock | None = None,
         ledger: SpendLedger | None = None,
         trust: Any = None,
+        psp_retries: int = 2,
     ) -> None:
         """``method`` is the default **order** method; access always uses an instant method.
-        ``trust`` (a ``TrustStore``) makes ``pay_order`` re-verify every quote signature."""
+        ``trust`` (a ``TrustStore``) makes ``pay_order`` re-verify every quote signature.
+        ``psp_retries``: transient processor failures are retried this many times with the same
+        idempotency key (PLAN §4.13.19), so a lost response can never charge twice."""
+        self.psp_retries = max(0, psp_retries)
         self.payment_wallet = payment_wallet
         self.budget = budget
         self.payer_id = payer_id
@@ -352,13 +366,11 @@ class BuyerWallet:
 
         self._pending_access += price
         try:
-            intent = await self.payment_wallet.pay(
+            intent = await self._pay(
                 amount=challenge.price, currency=challenge.currency, pay_to=challenge.pay_to, method=method,
                 payer_id=self.payer_id, metadata={"purpose": "access", "vendor_id": challenge.vendor_id},
                 idempotency_key=f"access-{challenge.vendor_id}-{secrets.token_hex(8)}",
             )
-        except AshreError as exc:
-            raise PaymentProcessorError(str(exc.code), exc.message) from exc
         finally:
             self._pending_access -= price
         self._record("access", challenge.vendor_id, challenge.price, challenge.currency, intent)
@@ -433,20 +445,53 @@ class BuyerWallet:
                 return earlier
             attempt = self._attempts.get(q.quote_id, 0) + 1
             key = f"order-{q.quote_id}" if attempt == 1 else f"order-{q.quote_id}-{attempt}"
-            try:
-                intent = await self.payment_wallet.pay(
-                    amount=q.total, currency=q.currency, pay_to=q.pay_to, method=use, payer_id=self.payer_id,
-                    metadata={"purpose": "order", "vendor_id": q.vendor_id, "quote_id": q.quote_id},
-                    idempotency_key=key,  # scoped per payer by the processor
-                )
-            except AshreError as exc:
-                raise PaymentProcessorError(str(exc.code), exc.message) from exc
+            # Transient failures are retried with the same key; if they persist the outcome is unknown,
+            # and the attempt counter is left alone so a later call re-uses the same key (§4.13.19).
+            intent = await self._pay(
+                amount=q.total, currency=q.currency, pay_to=q.pay_to, method=use, payer_id=self.payer_id,
+                metadata={"purpose": "order", "vendor_id": q.vendor_id, "quote_id": q.quote_id},
+                idempotency_key=key,  # scoped per payer by the processor
+            )
             self._record("order", q.vendor_id, q.total, q.currency, intent, quote_id=q.quote_id)
             if intent.status not in _COUNTED:
                 self._attempts[q.quote_id] = attempt  # a retry gets a fresh key (R1-22)
                 raise PaymentFailed(intent)
             self._paid_orders[q.quote_id] = intent
             return intent
+
+    async def confirm_refund(self, payment_reference: str) -> Literal["refunded", "not_refunded", "unknown"]:
+        """Ask the payment processor (payer scope) whether ``payment_reference`` was refunded (R2-08).
+
+        A vendor's ``refunded: true`` is an unsigned claim; only a processor that reports the intent
+        ``refunded`` marks the ledger entry refunded. ``unknown`` when the wallet cannot read
+        payments (no ``retrieve``) or the processor does not answer.
+        """
+        retrieve = getattr(self.payment_wallet, "retrieve", None)
+        if retrieve is None:
+            return "unknown"
+        try:
+            intent = await retrieve(payment_reference, self.payer_id)
+        except Exception:
+            return "unknown"
+        if intent.status == PaymentIntentStatus.REFUNDED:
+            self.mark_refunded(payment_reference)
+            return "refunded"
+        for i, e in enumerate(self.ledger.entries):  # record what the processor says, keep counting it
+            if e.payment_reference == payment_reference:
+                self.ledger.entries[i] = e.model_copy(update={"status": intent.status.value})
+        return "not_refunded"
+
+    async def _pay(self, **kwargs: Any) -> PaymentIntent:
+        """``payment_wallet.pay`` with transient failures retried under the same idempotency key."""
+        for attempt in range(self.psp_retries + 1):
+            try:
+                return await self.payment_wallet.pay(**kwargs)
+            except AshreError as exc:
+                if _transient(exc) and attempt < self.psp_retries:
+                    continue
+                raise PaymentProcessorError(str(exc.code), exc.message, transient=_transient(exc),
+                                            idempotency_key=kwargs.get("idempotency_key")) from exc
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def mark_refunded(self, payment_reference: str) -> SpendEntry | None:
         """Record that a vendor refunded ``payment_reference`` (checkout error with

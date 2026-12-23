@@ -334,7 +334,24 @@ async def test_an_expired_quote_that_cannot_be_renewed_fails_cleanly(agent, ledg
     assert types(session)[-3:] == ["quote.rejected", "quote.rejected", "session.failed"]
 
 
-async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel, ledger, clock):
+class ReadableWallet:
+    """The ledger's wallet plus a payer-scoped ``retrieve``, like ``PspWallet`` (to confirm refunds)."""
+
+    def __init__(self, ledger):
+        self.ledger, self.inner = ledger, ledger.wallet()
+
+    async def pay(self, **kw):
+        return await self.inner.pay(**kw)
+
+    async def retrieve(self, payment_reference, payer_id):
+        intent = self.ledger.intents[payment_reference]
+        assert intent.payer_id == payer_id
+        return intent
+
+
+async def test_a_refund_confirmed_by_the_processor_is_reported_and_requoted(agent, net, kestrel, ledger, clock):
+    """R2-08: the vendor's ``refunded: true`` is checked with the PSP before the shopper is told."""
+    agent.payment_wallet = ReadableWallet(ledger)
     # The vendor sees the checkout only after quote and reservation expired: it refunds (§4.13.4).
     net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", before=lambda _: clock.advance(1000),
                                                    times=1))
@@ -345,6 +362,7 @@ async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel,
     assert session.state == S.AWAITING_APPROVAL
     refund = next(e for e in session.events if e.type == E.QUOTE_REJECTED and e.data.get("refunded"))
     assert refund.actor == "kestrel-outdoor" and refund.data["code"] == "quote_expired"
+    assert refund.data["refund_confirmed"] is True
     [paid] = order_payments(ledger)
     assert ledger.intents[paid.id].status == m.PaymentIntentStatus.REFUNDED
     assert session.wallet.ledger.total("order") == Decimal("0.00")
@@ -354,6 +372,44 @@ async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel,
     await agent.decide(session.id, approve=True, offer_id=fresh.offer_id)
     await agent.wait(session.id, timeout=10)
     assert session.state == S.COMPLETED and session.order.order.quote_id == fresh.quote_id
+
+
+async def test_a_refund_claim_the_processor_does_not_confirm_is_not_believed(agent, net, kestrel, ledger, clock):
+    """R2-08: a vendor answering ``refunded: true`` while keeping the money gets no second payment."""
+    agent.payment_wallet = ReadableWallet(ledger)
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", times=1, fail={
+        "code": "not_purchasable", "message": "gone", "details": {"refunded": True}}))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_unconfirmed"
+    [paid] = order_payments(ledger)
+    assert ledger.intents[paid.id].status == m.PaymentIntentStatus.SUCCEEDED
+    assert session.wallet.ledger.total("order") == Decimal(paid.amount())  # still counted as spent
+    assert session.pending_checkout is not None and len(order_payments(ledger)) == 1
+
+
+async def test_without_a_way_to_read_payments_a_refund_claim_stays_unconfirmed(agent, net, kestrel, ledger, clock):
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", before=lambda _: clock.advance(1000),
+                                                   times=1))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_unconfirmed"
+    assert "unknown" in session.error
+
+
+async def test_a_refund_pending_on_settlement_is_its_own_outcome(agent, net, kestrel, ledger):
+    """R2-08: ``refund_pending`` is reported honestly and the payment keeps counting."""
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", times=1, fail={
+        "code": "insufficient_stock", "message": "sold out",
+        "details": {"refunded": False, "refund_pending": True, "refund_on_settle": True}}))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_pending"
+    assert "will be refunded by the vendor once it settles" in session.error
+    assert session.wallet.ledger.total("order") > 0
 
 
 async def test_a_tampered_receipt_fails_the_session_and_is_stored_unverified(agent, net, kestrel, ledger):
@@ -468,6 +524,143 @@ async def test_r1_02_a_quote_bound_to_an_earlier_access_token_is_requoted_with_a
     await agent.decide(session.id, approve=True, offer_id=fresh.offer_id)
     await agent.wait(session.id, timeout=10)
     assert session.state == S.COMPLETED and [p.metadata["quote_id"] for p in order_payments(ledger)] == [fresh.quote_id]
+
+
+# --------------------------------------------------------------------------- review R2 fixes
+
+
+class FlakyProcessor:
+    """A payment wallet whose order payments fail with ``unavailable`` ``failures`` times, charging
+    only when the call goes through (like a PSP that is down, then up)."""
+
+    def __init__(self, ledger, failures):
+        self.inner, self.failures, self.keys = ledger.wallet(), failures, []
+
+    async def pay(self, **kw):
+        from ashre.protocol.errors import AshreError, ErrorCode
+        if kw["metadata"]["purpose"] == "order":
+            self.keys.append(kw["idempotency_key"])
+            if self.failures > 0:
+                self.failures -= 1
+                raise AshreError(ErrorCode.UNAVAILABLE, "payment processor answered HTTP 503", {"http_status": 503})
+        return await self.inner.pay(**kw)
+
+
+async def test_r2_03_transient_processor_failures_are_retried_with_the_same_key(agent, ledger):
+    flaky = FlakyProcessor(ledger, failures=2)
+    agent.payment_wallet = flaky
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.COMPLETED
+    assert len(set(flaky.keys)) == 1 and len(flaky.keys) == 3 and len(order_payments(ledger)) == 1
+
+
+async def test_r2_03_an_unknown_payment_outcome_is_resumable_and_never_charges_twice(agent, ledger):
+    flaky = FlakyProcessor(ledger, failures=3)  # every attempt of the purchase fails
+    agent.payment_wallet = flaky
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "checkout_incomplete"
+    assert session.pending_checkout["payment_confirmed"] is False and order_payments(ledger) == []
+    assert "never charges twice" in session.error
+    session = await agent.resume_checkout(session.id)
+    assert session.state == S.COMPLETED and session.order.receipt_verified
+    assert len(order_payments(ledger)) == 1 and len(set(flaky.keys)) == 1
+    with pytest.raises(SessionStateError):
+        await agent.resume_checkout(session.id)
+
+
+async def test_r2_03_resume_is_refused_when_there_is_nothing_to_resume(agent):
+    session = await ready(agent)
+    await agent.decide(session.id, approve=False)
+    with pytest.raises(SessionStateError):
+        await agent.resume_checkout(session.id)
+
+
+async def test_r2_01_a_refused_callback_url_is_retried_once_without_it(net, ledger, clock, kestrel):
+    agent = BuyerAgent(registry_url=REGISTRY_URL, http=net.http, payment_wallet=ledger.wallet(),
+                       payer_id="shopper-1", clock=clock, callback_url="http://127.0.0.1:8000/cb")
+    keys = []
+    tamper = ToolTamper(kestrel.app, tool="checkout", times=1, before=lambda r: keys.append(
+        r["params"]["arguments"]["idempotency_key"]), fail={
+        "code": "invalid_request", "message": "callback_url refused: not publicly routable",
+        "details": {"callback_url": "http://127.0.0.1:8000/cb"}})
+    net.transport.mount(kestrel.origin, tamper)
+    seen = []
+    real = kestrel.app
+
+    async def spy(scope, receive, send):
+        body, more = b"", True
+        while more:
+            msg = await receive()
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+        if b'"checkout"' in body:
+            seen.append(json.loads(body)["params"]["arguments"])
+
+        async def replay():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await real(scope, replay, send)
+
+    tamper.app = spy
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.COMPLETED and session.order.callbacks == "off"
+    [retry] = seen
+    assert "callback_url" not in retry and retry["idempotency_key"] == f"checkout-{session.order.order.quote_id}-nocb"
+    assert keys == [f"checkout-{session.order.order.quote_id}"]
+    assert len(order_payments(ledger)) == 1
+
+
+async def test_r2_04_a_malformed_vendor_reply_skips_only_that_vendor(agent, net, kestrel, voltline):
+    kestrel.add("KST-PB-20K", "Trail Power Bank 20000mAh USB-C", "54.00", category="power-banks",
+                tags=["power", "bank", "usb-c"], attributes={"capacity_mah": 20000}, stock=9)
+    net.transport.mount(voltline.origin, ToolTamper(voltline.app, tool="search_products",
+                                                    rewrite=lambda r: {"results": "not a list"}))
+    session = await ready(agent, request("USB-C power bank 20000mAh"))
+    assert session.state == S.AWAITING_APPROVAL
+    assert {s["vendor_id"]: s["reason"] for s in session.skipped} == {"voltline-components": "error"}
+    assert [o.vendor_id for o in session.offers] == ["kestrel-outdoor"]
+
+
+async def test_r2_15_finished_sessions_are_evicted_beyond_the_bound(net, ledger, clock):
+    agent = BuyerAgent(registry_url=REGISTRY_URL, http=net.http, payment_wallet=ledger.wallet(),
+                       payer_id="shopper-1", clock=clock, max_sessions=2)
+    first = await ready(agent)
+    await agent.decide(first.id, approve=False)
+    clock.advance(1)
+    second = await ready(agent)
+    clock.advance(1)
+    third = await agent.start(request())
+    assert [s.id for s in agent.sessions()] == [third.id, second.id]  # running/awaiting sessions are kept
+    with pytest.raises(SessionNotFound):
+        agent.session(first.id)
+    await agent.wait(third.id, timeout=10)
+
+
+async def test_r2_15_large_wire_payloads_are_stored_as_a_preview(net, ledger, clock):
+    agent = BuyerAgent(registry_url=REGISTRY_URL, http=net.http, payment_wallet=ledger.wallet(),
+                       payer_id="shopper-1", clock=clock, max_wire_bytes=600)
+    session = await ready(agent)
+    capped = [e for e in session.events if e.type == E.WIRE and isinstance(e.wire.get("response"), dict)
+              and e.wire["response"].get("truncated")]
+    assert capped and all(e.wire["response"]["bytes"] > 600 and len(e.wire["response"]["preview"]) <= 600
+                          for e in capped)
+
+
+async def test_r2_17_summaries_and_errors_never_carry_full_payment_references(agent, net, kestrel, ledger):
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", fail={
+        "code": "payment_invalid", "message": "payment pi_0123456789abcdef01234567 was already used"}))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    text = json.dumps(session.snapshot()) + "".join(e.sse() for e in session.events if e.type != E.WIRE)
+    assert "pi_0123456789abcdef01234567" not in text and "pi_…4567" in text
+    assert not any(ref in text for ref in ledger.intents)
 
 
 # --------------------------------------------------------------------------- callbacks, refresh, errors
