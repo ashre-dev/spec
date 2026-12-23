@@ -33,8 +33,18 @@ A re-quote (the approved quote expired, or the vendor refunded a checkout) goes 
   manifest (§4.13.9), are skipped without paying; the other vendors continue;
 * quotes whose signature does not verify with the registry key, that pay another account than the
   manifest, or whose arithmetic is wrong are dropped and never offered;
-* an unreachable vendor is skipped; an expired quote is re-quoted (or the session fails cleanly);
+* an unreachable vendor, or one answering malformed replies, is skipped; an expired quote is
+  re-quoted (or the session fails cleanly);
 * declining or cancelling ends the session with ``session.cancelled`` and nothing paid.
+
+**A paid purchase always ends in an order, a confirmed refund, or a resumable checkout** (review R2,
+PLAN §4.13 rules 18–19): transient processor failures and checkout transport failures are retried
+with the same idempotency keys; a refused ``callback_url`` is retried once without it (the order is
+then followed by polling, ``OrderRecord.callbacks == "off"``); a vendor's ``refunded: true`` is
+confirmed with the payment processor before anyone is told; ``refund_pending`` is its own outcome;
+when the checkout still cannot complete the session fails with ``checkout_incomplete``, keeps the
+payment, and ``resume_checkout(session_id)`` finishes it later (vendors also refund payments no
+order claims after the quote expires). ``aclose`` lets a purchase in flight finish.
 """
 
 from __future__ import annotations
@@ -1044,11 +1054,16 @@ class BuyerAgent:
         self._advance(s, S.CONNECTING)
         outcomes = await asyncio.gather(*(self._visit(s, r) for r in records), return_exceptions=True)
         visits: list[_Visit] = []
-        for out in outcomes:
+        for record, out in zip(records, outcomes):
             if isinstance(out, _Visit):
                 visits.append(out)
-            elif isinstance(out, BaseException) and not isinstance(out, _Cancelled):
+            elif isinstance(out, asyncio.CancelledError):
                 raise out
+            elif isinstance(out, Exception) and not isinstance(out, _Cancelled):
+                # Only that vendor is affected: skip it and keep shopping with the others (R2-04).
+                if record.vendor_id not in {x["vendor_id"] for x in s.skipped}:
+                    self._skip(s, record, "error", f"{record.manifest.name} failed unexpectedly "
+                                                   f"({type(out).__name__}).")
         self._checkpoint(s)
         if not visits:
             raise _Failure("no_vendors", f"None of the {len(records)} verified vendor(s) could be searched; "
@@ -1252,6 +1267,11 @@ class BuyerAgent:
         except (VendorSessionError, WalletError, PaymentRequired) as exc:
             self._skip(s, record, *self._skip_reason(exc, record.manifest.name))
             return None
+        except Exception as exc:  # one vendor's malformed reply never ends the session (R2-04)
+            log.warning("vendor %s misbehaved: %s", record.vendor_id, exc, exc_info=True)
+            self._skip(s, record, "error", f"{record.manifest.name} sent a reply that does not follow the protocol "
+                                           f"({type(exc).__name__}).")
+            return None
         vid, name = visit.vendor_id, visit.name
         s.vendors[vid].update(status="searching", results=result.total)
         self._advance(s, S.SEARCHING)
@@ -1330,6 +1350,12 @@ class BuyerAgent:
             return None
         except (VendorSessionError, WalletError, PaymentRequired) as exc:
             _, message = self._skip_reason(exc, name)
+            self._emit(s, E.QUOTE_REJECTED, ACTOR_BUYER, f"No quote from {name} for {skus}: {message}", vendor=vid,
+                       vendor_id=vid, quote_id=None, reason="error", message=message, rejection=None)
+            return None
+        except Exception as exc:  # a malformed quote reply drops only this quote (R2-04)
+            log.warning("vendor %s sent a malformed quote reply: %s", vid, exc, exc_info=True)
+            message = f"{name} sent a quote reply that does not follow the protocol ({type(exc).__name__})."
             self._emit(s, E.QUOTE_REJECTED, ACTOR_BUYER, f"No quote from {name} for {skus}: {message}", vendor=vid,
                        vendor_id=vid, quote_id=None, reason="error", message=message, rejection=None)
             return None

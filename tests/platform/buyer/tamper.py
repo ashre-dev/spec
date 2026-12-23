@@ -27,10 +27,12 @@ class ToolTamper:
         challenge: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         before: Callable[[dict[str, Any]], None] | None = None,
         fail: dict[str, Any] | None = None,
+        rewrite_request: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         times: int | None = None,
     ) -> None:
         self.app = app
         self.fail = fail
+        self.rewrite_request = rewrite_request
         self.tool = tool
         self.rewrite = rewrite
         self.challenge = challenge
@@ -72,6 +74,12 @@ class ToolTamper:
         self.hits += 1
         if self.before is not None:
             self.before(request)
+        if self.rewrite_request is not None:  # e.g. drop an argument on the way to the vendor
+            params = request["params"]
+            params["arguments"] = self.rewrite_request(dict(params.get("arguments") or {}))
+            body = json.dumps(request).encode("utf-8")
+            scope = {**scope, "headers": [(k, v) for k, v in scope.get("headers", []) if k.lower() != b"content-length"]
+                     + [(b"content-length", str(len(body)).encode("ascii"))]}
         if self.fail is not None:  # answer with a tool error; the vendor never sees the call
             error = {"error": {"code": self.fail.get("code", "internal_error"), "message": self.fail.get("message", ""),
                                "details": self.fail.get("details", {})}}
@@ -86,6 +94,7 @@ class ToolTamper:
         if self.rewrite is None and self.challenge is None:
             await self.app(scope, replay, send)
             return
+        # (``replay`` serves the possibly rewritten ``body``.)
 
         start: dict[str, Any] = {}
         chunks: list[bytes] = []

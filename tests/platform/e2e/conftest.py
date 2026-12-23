@@ -42,7 +42,8 @@ def fixture_vendor(vendor_id: str, host: str, account: str, products: list[dict[
         ships_to=["FI", "SE", "DE"], currency="EUR", base_url=f"http://{host}.test",
         access_price=extra.pop("access_price", "0.05"),
         payment=PaymentTerms(account_id=account, methods=["card", "bank_transfer"], psp_url="http://psp.test"),
-        policies=Policies(), admin_key=VENDOR_ADMIN_KEY, allow_private_callbacks=True,
+        policies=Policies(), admin_key=VENDOR_ADMIN_KEY,
+        allow_private_callbacks=extra.pop("allow_private_callbacks", True),
         shipping=ShippingPolicy(flat="4.90", free_over="100.00"),
         seed_products=[ProductInput(currency="EUR", **{"stock": 50, **p}) for p in products], **extra,
     )
@@ -108,7 +109,7 @@ def make_agent(clock):
               callbacks: bool = True, **kw: Any) -> BuyerAgent:
         agent = BuyerAgent(registry_url=stack.registry_url, http=stack.http, payment_wallet=stack.wallet(),
                            payer_id=payer_id, clock=clock, mirror=CatalogMirror(clock=clock) if mirror else None,
-                           callback_url=CALLBACK_URL if callbacks else None, **kw)
+                           **{"callback_url": CALLBACK_URL if callbacks else None, **kw})
         if callbacks:
             stack.mount(CALLBACK_ORIGIN, callback_receiver(agent))
         return agent

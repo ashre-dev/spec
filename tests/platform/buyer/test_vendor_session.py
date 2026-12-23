@@ -167,6 +167,38 @@ async def test_without_a_registry_manifest_the_session_never_pays(net, kestrel, 
     assert ledger.intents == {}
 
 
+async def test_r2_03_a_token_about_to_expire_is_renewed_before_a_purchase(session, wallet, clock, kestrel):
+    await session.connect()
+    first = await session.ensure_access(wallet)
+    clock.advance(3500)  # 100 s left of a 3600 s token
+    assert session.has_valid_access() and not session.has_valid_access(120)
+    assert (await session.ensure_access(wallet)).status == "already_granted"
+    renewed = await session.ensure_access(wallet, renew_margin_seconds=120)
+    assert renewed.paid and renewed.grant.access_token != first.grant.access_token
+    assert session.client.access_token == renewed.grant.access_token
+
+
+async def test_r2_03_a_failed_renewal_keeps_the_still_valid_token(session, wallet, clock):
+    from ashre.buyer.wallet import BudgetExceeded
+
+    await session.connect()
+    first = await session.ensure_access(wallet)
+    wallet.budget = QueryBudget(limit="0.05")  # nothing left for a second fee
+    clock.advance(3500)
+    with pytest.raises(BudgetExceeded):
+        await session.ensure_access(wallet, renew_margin_seconds=120)
+    assert session.client.access_token == first.grant.access_token
+
+
+async def test_r2_04_stray_exceptions_from_a_reply_become_protocol_errors(session, monkeypatch):
+    async def broken(tool, arguments=None):
+        raise KeyError("structuredContent")
+
+    monkeypatch.setattr(session.client, "call", broken)
+    with pytest.raises(VendorProtocolError, match="malformed reply"):
+        await session.search({"query": "jacket"})
+
+
 async def test_a_bank_transfer_wallet_still_pays_access_instantly_by_card(net, kestrel, ledger, clock):
     """R1-09 (PLAN §4.13.14): access is never paid by bank transfer, whatever the order method."""
     bank = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="shopper-1", method="bank_transfer",
