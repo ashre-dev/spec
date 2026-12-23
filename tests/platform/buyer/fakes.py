@@ -443,9 +443,11 @@ class FakeVendor:
 
     def signed_callback(self, order_id: str, status: str, *, at: str | None = None,
                         tracking_number: str | None = None, sequence: int | None = None) -> dict[str, Any]:
-        """A signed ``order.status_changed`` callback; ``sequence`` auto-increments per order."""
+        """A signed ``order.status_changed`` callback; ``sequence`` auto-increments per order.
+
+        The status set at checkout has sequence 1, so the first callback carries 2 (PLAN §4.13.10)."""
         if sequence is None:
-            sequence = self.callback_sequences.get(order_id, 0) + 1
+            sequence = self.callback_sequences.get(order_id, 1) + 1
         self.callback_sequences[order_id] = max(sequence, self.callback_sequences.get(order_id, 0))
         cb = m.OrderCallback(event_id=new_id("evt"), sequence=sequence, order_id=order_id, vendor_id=self.vendor_id,
                              status=status, at=at or utc_iso(self.clock.now()), tracking_number=tracking_number)

@@ -199,12 +199,15 @@ def filter_reason(intent: ShoppingIntent, candidate: Candidate) -> str | None:
     """Why ``candidate`` must not be offered at all, or None if it may be ranked.
 
     Budget compares the **unit** price with ``max_price``/``min_price`` (the same semantics as
-    the vendor-side ``search_products`` price filters). Prices in another currency cannot be
-    compared and are never filtered for budget.
+    the vendor-side ``search_products`` price filters). v0.2 does no currency conversion, so when
+    the shopper set a budget, prices in another currency are filtered out (R1-24); without a budget
+    they are ranked and marked "not comparable".
     """
     status = str(candidate.product.get("status", "active"))
     if status == "discontinued":
         return "discontinued"
+    if candidate.currency != intent.currency and (intent.max_price is not None or intent.min_price is not None):
+        return f"priced in {candidate.currency}; the budget is in {intent.currency}"
     if candidate.currency == intent.currency:
         price = candidate.unit_price
         if intent.max_price is not None and price > Decimal(intent.max_price):

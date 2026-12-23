@@ -167,14 +167,28 @@ async def test_without_a_registry_manifest_the_session_never_pays(net, kestrel, 
     assert ledger.intents == {}
 
 
-async def test_paid_but_unredeemable_access_raises_access_error_with_the_payment(net, kestrel, ledger, clock):
+async def test_a_bank_transfer_wallet_still_pays_access_instantly_by_card(net, kestrel, ledger, clock):
+    """R1-09 (PLAN §4.13.14): access is never paid by bank transfer, whatever the order method."""
     bank = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="shopper-1", method="bank_transfer",
                        clock=clock)
     session = VendorSession(kestrel.record(), net.http, clock=clock)
     await session.connect()
+    outcome = await session.ensure_access(bank)
+    assert outcome.paid and outcome.payment.method == "card"
+    assert outcome.payment.status == m.PaymentIntentStatus.SUCCEEDED
+    assert all(i.method != "bank_transfer" for i in ledger.intents.values())
+
+
+async def test_paid_but_unredeemable_access_raises_access_error_with_the_payment(net, kestrel, ledger, clock, wallet):
+    from .tamper import ToolTamper
+
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="redeem_access",
+                                                   fail={"code": "payment_not_settled", "message": "not settled"}))
+    session = VendorSession(kestrel.record(), net.http, clock=clock)
+    await session.connect()
     with pytest.raises(AccessError) as exc:
-        await session.ensure_access(bank)
-    assert exc.value.payment is not None and exc.value.payment.status == m.PaymentIntentStatus.PROCESSING
+        await session.ensure_access(wallet)
+    assert exc.value.payment is not None and exc.value.payment.status == m.PaymentIntentStatus.SUCCEEDED
     assert isinstance(exc.value.cause, VendorToolError) and exc.value.cause.code == "payment_not_settled"
 
 

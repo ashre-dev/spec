@@ -89,7 +89,7 @@ async def test_only_verified_callbacks_change_status_and_all_are_kept(book, plac
 
     shipped = kestrel.signed_callback(order_id, "shipped", tracking_number="JJFI123")
     checked = await trust.verify_callback(shipped, "kestrel-outdoor")
-    assert checked.ok and checked.value.sequence == 2 and checked.value.status == m.OrderStatus.SHIPPED
+    assert checked.ok and checked.value.sequence == 3 and checked.value.status == m.OrderStatus.SHIPPED
     outcome = book.apply_callback(shipped, verified=checked.ok)
     assert outcome.applied and outcome.reason == "applied"
     record = book.get(order_id)
@@ -133,6 +133,33 @@ async def test_wrong_vendor_unknown_and_malformed_callbacks_are_not_applied(book
     assert book.apply_callback(kestrel.signed_callback("ord_unknown", "shipped"), verified=True).reason == "unknown order"
     assert book.apply_callback({"order_id": order_id}, verified=True).reason.startswith("malformed callback")
     assert book.get(order_id).status == m.OrderStatus.SHIPPED
+
+
+async def test_saved_status_sequence_counts_as_applied_for_callbacks(book, placed, kestrel, clock):
+    """PLAN §4.13.10: a polled Order and callbacks compare on the same counter."""
+    order, verification, _ = placed
+    order_id = order.order.order_id
+    polled = dict(order.raw, status="packed", status_sequence=2)
+    record = book.save(m.Order.model_validate(polled), raw=polled, receipt_verification=verification, source="poll")
+    assert record.callback_sequence == 2 and record.status == m.OrderStatus.PACKED
+    replay = book.apply_callback(kestrel.signed_callback(order_id, "packed", sequence=2), verified=True)
+    assert not replay.applied and "sequence 2 <= last applied 2" in replay.reason
+    assert book.apply_callback(kestrel.signed_callback(order_id, "shipped", sequence=3), verified=True).applied
+    stale = book.save(order.order, raw=order.raw, receipt_verification=verification, source="poll")  # sequence 1
+    assert stale.status == m.OrderStatus.SHIPPED and stale.callback_sequence == 3
+
+
+async def test_a_late_callback_never_moves_a_polled_delivered_order_back(book, placed, kestrel, clock):
+    """R1-08: polls and callbacks share one counter; checkout's own status (sequence 1) is applied too."""
+    order, verification, _ = placed
+    order_id = order.order.order_id
+    assert book.save(order.order, raw=order.raw, receipt_verification=verification).callback_sequence == 1
+    assert not book.apply_callback(kestrel.signed_callback(order_id, "confirmed", sequence=1), verified=True).applied
+    delivered = dict(order.raw, status="delivered", status_sequence=3)
+    book.save(m.Order.model_validate(delivered), raw=delivered, receipt_verification=verification, source="poll")
+    late = book.apply_callback(kestrel.signed_callback(order_id, "shipped", sequence=2), verified=True)
+    assert not late.applied and "sequence 2 <= last applied 3" in late.reason
+    assert book.get(order_id).status == m.OrderStatus.DELIVERED
 
 
 async def test_resave_never_rolls_back_a_callback_status(book, placed, kestrel, clock):

@@ -63,7 +63,7 @@ async def test_access_payment_carries_purpose_and_vendor_metadata(wallet, ledger
 async def test_access_refuses_other_currency_unaccepted_method_and_zero_price(wallet):
     with pytest.raises(WalletError, match="priced in USD"):
         await wallet.pay_access(challenge(currency="USD"))
-    with pytest.raises(WalletError, match="does not accept card"):
+    with pytest.raises(WalletError, match="no instant method"):
         await wallet.pay_access(challenge(methods=("bank_transfer",)))
     with pytest.raises(WalletError, match="no positive price"):
         await wallet.pay_access(challenge(price="0.00"))
@@ -241,3 +241,115 @@ def test_query_budget_validates_money():
         QueryBudget(limit="-1")
     with pytest.raises(ValueError):
         QueryBudget(limit="0.123")
+
+
+# ----------------------------------------------------------------------------- review R1 fixes
+
+
+async def test_access_is_paid_with_an_instant_method_never_bank_transfer(ledger, clock):
+    """R1-09 (PLAN §4.13.14)."""
+    w = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-1", method="bank_transfer", clock=clock)
+    assert (await w.pay_access(challenge(methods=("card", "bank_transfer")))).method == "card"
+    assert (await w.pay_access(challenge("upi-shop", methods=("bank_transfer", "upi")))).method == "upi"
+    with pytest.raises(WalletError, match="no instant method"):
+        await w.pay_access(challenge("bank-only", methods=("bank_transfer",)))
+    assert {i.method for i in ledger.intents.values()} == {"card", "upi"}
+
+
+async def test_pay_order_refuses_a_method_the_vendor_does_not_accept(wallet, ledger, clock):
+    """R1-06: the accepted methods come from the registry manifest."""
+    from ashre.buyer.wallet import MethodNotAccepted
+
+    quote = signed_quote(clock)
+    with pytest.raises(MethodNotAccepted) as exc:
+        await wallet.pay_order(quote, Approval.grant(quote, clock=clock), method="upi",
+                               accepted_methods=["card", "bank_transfer"])
+    assert exc.value.method == "upi" and ledger.intents == {}
+    paid = await wallet.pay_order(quote, Approval.grant(quote, clock=clock), accepted_methods=["card"])
+    assert paid.method == "card"
+
+
+async def test_an_unverified_quote_cannot_be_approved(clock):
+    """R1-21: approvals come only from quotes that passed TrustStore.verify_quote."""
+    from ashre.buyer.trust import VerificationResult, Verified
+
+    quote = signed_quote(clock)
+    with pytest.raises(ApprovalRequired) as exc:
+        Approval.grant(quote, clock=clock, verified=VerificationResult(False, "kestrel-outdoor", code="bad_signature"))
+    assert exc.value.mismatched == ["signature"]
+    with pytest.raises(ApprovalRequired):  # a verification of another vendor's object does not count
+        Approval.grant(quote, clock=clock, verified=VerificationResult(True, "voltline-components", kid="v#1"))
+    ok = Verified(VerificationResult(True, "kestrel-outdoor", kid="kestrel-outdoor#abc"), m.Quote.model_validate(quote))
+    approval = Approval.grant(quote, clock=clock, verified=ok)
+    assert approval.verified and approval.signature_kid == "kestrel-outdoor#abc"
+    assert not Approval.grant(quote, clock=clock).verified
+
+
+async def test_pay_order_reverifies_the_quote_signature_when_given_a_trust_store(ledger, clock):
+    """R1-21: a wallet holding the TrustStore never pays a quote whose signature does not verify."""
+    from ashre.buyer.trust import VerificationResult, Verified
+    from ashre.buyer.wallet import UnverifiedQuote
+
+    class Trust:
+        def __init__(self, ok):
+            self.ok, self.calls = ok, 0
+
+        async def verify_quote(self, raw, vendor_id):
+            self.calls += 1
+            return Verified(VerificationResult(self.ok, vendor_id, reason=None if self.ok else "bad signature"))
+
+    quote = signed_quote(clock)
+    refusing = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="b", clock=clock, trust=Trust(False))
+    with pytest.raises(UnverifiedQuote):
+        await refusing.pay_order(quote, Approval.grant(quote, clock=clock))
+    assert ledger.intents == {}
+    trusting = BuyerWallet(ledger.wallet(), QueryBudget(limit="0.50"), payer_id="b", clock=clock, trust=Trust(True))
+    assert (await trusting.pay_order(quote, Approval.grant(quote, clock=clock))).status == "succeeded"
+    assert trusting.trust.calls == 1
+
+
+async def test_pay_order_rechecks_quote_arithmetic_and_the_manifest_account(wallet, ledger, clock):
+    """R1-21 (PLAN §4.13.1): a signed quote whose totals do not add up is never paid."""
+    from ashre.buyer.wallet import InvalidQuote, quote_problems
+
+    bad = signed_quote(clock, total="10.00")
+    with pytest.raises(InvalidQuote) as exc:
+        await wallet.pay_order(bad, Approval.grant(bad, clock=clock))
+    assert exc.value.problems == ["total != subtotal - discount + shipping"]
+    good = signed_quote(clock, quote_id="qt_000000000000000000000002")
+    with pytest.raises(InvalidQuote, match="registry manifest"):
+        await wallet.pay_order(good, Approval.grant(good, clock=clock), pay_to_account="acct_other")
+    assert ledger.intents == {}
+    assert quote_problems(m.Quote.model_validate(good), ships_to="SE") == ["ships_to FI != SE"]
+
+
+async def test_a_declined_order_payment_can_be_retried_with_a_fresh_idempotency_key(ledger, clock):
+    """R1-22: a decline does not poison the quote; the retry is a new payment, recorded once each."""
+    keys = []
+    inner = ledger.wallet()
+
+    class FlakyCard:
+        async def pay(self, **kw):
+            keys.append(kw["idempotency_key"])
+            if len(keys) == 1:
+                kw["payer_id"] += "-decline"
+            return await inner.pay(**kw)
+
+    w = BuyerWallet(FlakyCard(), QueryBudget(limit="0.50"), payer_id="buyer-1", clock=clock)
+    quote = signed_quote(clock)
+    approval = Approval.grant(quote, clock=clock)
+    with pytest.raises(PaymentFailed):
+        await w.pay_order(quote, approval)
+    paid = await w.pay_order(quote, approval)
+    assert paid.status == "succeeded" and keys == [f"order-{quote['quote_id']}", f"order-{quote['quote_id']}-2"]
+    assert [e.status for e in w.ledger.entries] == ["failed", "succeeded"]
+    assert w.ledger.total("order") == Decimal("193.90")
+
+
+async def test_concurrent_pay_order_calls_charge_and_record_once(wallet, ledger, clock):
+    """R1-22: two concurrent calls for one quote share one payment and one ledger entry."""
+    quote = signed_quote(clock)
+    approval = Approval.grant(quote, clock=clock)
+    first, second = await asyncio.gather(wallet.pay_order(quote, approval), wallet.pay_order(quote, approval))
+    assert first.id == second.id and len(ledger.intents) == 1
+    assert len(wallet.ledger.entries) == 1 and wallet.ledger.total("order") == Decimal("193.90")
