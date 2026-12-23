@@ -376,6 +376,10 @@ class VendorService:
         with cat.lock:
             now = self.clock.now()
             holds = cat.holds(now)
+            if country not in cfg.ships_to and not any(
+                    country in ((cat.row(sku) or {}).get("ships_to") or []) for sku in merged):
+                raise AshreError(ErrorCode.SHIPS_TO_UNSUPPORTED, f"{cfg.name} does not ship to {country}",
+                                 {"ships_to": country, "supported": list(cfg.ships_to)})  # [ASHRE-QT-001]
             issues: list[QuoteLineIssue] = []
             lines: list[QuoteLine] = []
             subtotal = discount = money.ZERO
