@@ -262,7 +262,8 @@ async def test_challenge_for_other_audience_fails(env, kestrel):
 
 
 async def test_challenge_audience_is_the_configured_registry_id(env, kestrel, clock):
-    other = create_registry_app(clock=clock, http_client=env.http, registry_id="https://registry.example")
+    other = create_registry_app(clock=clock, http_client=env.http, registry_id="https://registry.example",
+                                allow_private_urls=True)
     env.transport.mount("http://registry2.test", other)
     await env.http.post("http://registry2.test/v2/vendors", json=kestrel.manifest())
     r = await env.http.post("http://registry2.test/v2/vendors/kestrel-outdoor/verify")
