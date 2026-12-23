@@ -3,10 +3,11 @@
 * ``healthy``     — both calls answered with 2xx JSON-RPC results.
 * ``degraded``    — the endpoint answered, but with a JSON-RPC error, a non-2xx status or a
   non-JSON body.
-* ``unreachable`` — transport failure (connection refused, DNS, timeout).
+* ``unreachable`` — transport failure (connection refused, DNS, timeout), or the endpoint failed the
+  outbound URL policy (``detail`` starts with ``unsafe_url``) and was never contacted.
 
 ``latency_ms`` is wall-clock time for ``initialize`` + ``ping``; ``checked_at`` comes from the
-injected clock.
+injected clock. The HTTP client must not follow redirects (the registry app enforces this).
 """
 
 from __future__ import annotations
@@ -19,13 +20,20 @@ from .. import __version__
 from ..mcp import McpClient, McpError, McpTransportError, WireRecord
 from ..protocol.clock import Clock, utc_iso
 from ..protocol.models import HealthReport
+from .verify import UrlCheck, VerificationFailed
 
 PROBE_TIMEOUT_SECONDS = 5.0
 
 
 async def probe_health(endpoint: str, http: httpx.AsyncClient, clock: Clock, *,
-                       timeout: float = PROBE_TIMEOUT_SECONDS) -> HealthReport:
+                       timeout: float = PROBE_TIMEOUT_SECONDS, url_check: UrlCheck | None = None) -> HealthReport:
     """Probe ``endpoint`` and classify the result. Never raises."""
+    if url_check is not None:
+        try:
+            await url_check(endpoint)
+        except VerificationFailed as refused:
+            return HealthReport(status="unreachable", latency_ms=None, checked_at=utc_iso(clock.now()),
+                                detail=str(refused))
     statuses: list[int | None] = []
 
     def on_wire(record: WireRecord) -> None:
