@@ -165,8 +165,10 @@ async def test_quote_rejects_unsupported_destination(h):
     (issue,) = rejected_lines(h, {"TENT-2P-01": 1}, ships_to="NO")
     assert issue["reason"] == "ships_to_unsupported" and "NO" in issue["message"]
     assert issue["alternatives"] == ["TENT-3P-01", "STOVE-01"]  # ship to NO; the other tent ranks first
-    (issue,) = rejected_lines(h, {"STOVE-01": 1}, ships_to="DE")
-    assert issue["reason"] == "ships_to_unsupported"
+    # a country the vendor does not ship to at all is a request-level error (spec §10.1 [ASHRE-QT-001])
+    with pytest.raises(AshreError) as exc:
+        h.quote({"STOVE-01": 1}, ships_to="DE")
+    assert exc.value.code == ErrorCode.SHIPS_TO_UNSUPPORTED and exc.value.details["ships_to"] == "DE"
 
 
 async def test_quote_reports_every_bad_line_at_once_in_request_order(h):

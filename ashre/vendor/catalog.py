@@ -199,7 +199,8 @@ class Catalog:
             sku=row["sku"], name=row["name"], description=row["description"], category=row["category"],
             tags=list(row["tags"]), brand=row["brand"], price=row["price"], currency=row["currency"],
             stock=row["stock"], available=available, in_stock=available > 0,
-            purchasable=lifecycle.is_purchasable(row, now), attributes=dict(row["attributes"]),
+            purchasable=lifecycle.is_purchasable(row, now) and available > 0,  # spec §8.4 [ASHRE-TOOL-013]
+            attributes=dict(row["attributes"]),
             ships_to=self.ships_to(row), family=row["family"], status=ProductStatus(row["status"]),
             version=row["version"], replaced_by=row["replaced_by"], deprecated_at=row["deprecated_at"],
             sunset_at=row["sunset_at"], discontinued_at=row["discontinued_at"], lifecycle_note=row["lifecycle_note"],

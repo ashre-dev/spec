@@ -5,8 +5,8 @@
 
 Modules: ``config`` (VendorConfig), ``store`` (SQLite), ``search`` (scoring), ``lifecycle``
 (rules), ``policy`` (shipping, volume discounts), ``catalog`` (content, versioning, feed),
-``service`` (access, quotes, reservations, checkout, orders), ``mcp_tools``, ``admin``,
-``well_known``, ``app`` (factory).
+``service`` (access, quotes, reservations, checkout, orders, refunds), ``scenarios`` (merchant demo
+scenarios such as ``seasonal-refresh``), ``mcp_tools``, ``admin``, ``well_known``, ``app`` (factory).
 """
 
 from .app import create_vendor_app
