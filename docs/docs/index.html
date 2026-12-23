@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Docs — ASHRE</title>
+  <meta name="description" content="ASHRE documentation: how agents discover verified vendors, pay through HTTP 402, verify signed quotes and check out with human approval — plus the registry API, the ten MCP tools and the conformance kit." />
+  <meta name="theme-color" content="#FFFFFF" />
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="docs.css" />
+  <link rel="stylesheet" href="../assets/explorer.css" />
+  <script>document.documentElement.classList.add('has-js');</script>
+</head>
+<body>
+
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="topbar">
+  <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <a class="brand" href="../index.html" aria-label="ASHRE home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="ash" d="M5.5 28 L16 4.5 L26.5 28" fill="none" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle class="bindu" cx="16" cy="20.2" r="3.7"/></svg>
+    <span>ASH<b>RE</b></span><span class="brand-docs">Docs</span>
+  </a>
+  <span class="version-chip">v0.2</span>
+  <nav class="top-links" aria-label="Site">
+    <a href="../index.html">Home</a>
+    <a href="https://github.com/ashre-dev/spec/blob/main/spec/ashre-v0.2.md" target="_blank" rel="noopener">Specification ↗</a>
+    <a href="https://github.com/ashre-dev/spec" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
+
+<div class="layout">
+
+<aside class="sidebar" id="sidebar" aria-label="Documentation">
+  <label class="filter">
+    <span class="sr-only">Filter topics</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+    <input type="search" id="nav-filter" placeholder="Filter topics" autocomplete="off" />
+    <kbd>/</kbd>
+  </label>
+  <nav class="side-nav" id="side-nav">
+    <p class="side-group">Overview</p>
+    <a href="#intro" data-k="overview what is ashre">Introduction</a>
+    <a href="#in-action" data-k="example exchange json demo wire">See it in action</a>
+    <p class="side-group">Learn</p>
+    <a href="#roles" data-k="vendor registry buyer psp principal">Roles</a>
+    <a href="#flow" data-k="steps purchase discover checkout">The purchase flow</a>
+    <a href="#trust" data-k="signature ed25519 kid key verify verification challenge">Trust and signatures</a>
+    <a href="#access" data-k="402 payment pay token redeem budget challenge">Paid access (HTTP 402)</a>
+    <a href="#lifecycle" data-k="deprecated discontinued sunset replaced_by feed digest price lock version">Catalog lifecycle</a>
+    <a href="#approval" data-k="human approve consent security">Human approval</a>
+    <p class="side-group">Implement</p>
+    <a href="#quickstart" data-k="install run cli up shop uv local">Quickstart</a>
+    <a href="#manifest" data-k="well-known ashre.json jwk public key register">Vendor manifest</a>
+    <a href="#registry" data-k="rest endpoints discover verify keys health refresh">Registry API</a>
+    <a href="#tools" data-k="mcp catalog_info search quote reserve checkout order_status json-rpc">The ten MCP tools</a>
+    <a href="#errors" data-k="codes http status json-rpc -32040 failure">Error codes</a>
+    <a href="#conformance" data-k="kit tests requirements must should ids">Conformance</a>
+    <p class="side-group">Reference</p>
+    <a href="https://github.com/ashre-dev/spec/blob/main/spec/ashre-v0.2.md" target="_blank" rel="noopener">Specification v0.2 ↗</a>
+    <a href="https://github.com/ashre-dev/spec/tree/main/spec/schemas" target="_blank" rel="noopener">JSON Schemas ↗</a>
+    <p class="side-empty" id="side-empty" hidden>No topic matches.</p>
+  </nav>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+
+<main class="content" id="content">
+
+  <!-- ── Introduction ── -->
+  <section id="intro" class="doc-hero">
+    <p class="kicker">ASHRE Protocol v0.2</p>
+    <h1>The open protocol for agents that shop</h1>
+    <p class="lede">
+      ASHRE lets any HTTP-capable agent find verified vendors at runtime, read their catalogs, pay for access,
+      obtain signed price-locked quotes and buy — with a human approving every purchase. Vendors expose their
+      catalog and checkout as tools on an MCP server; a registry verifies who they are; money moves on standard
+      payment rails between buyer and vendor.
+    </p>
+    <div class="start-cards">
+      <a class="start-card" href="#roles">
+        <span class="start-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg></span>
+        <span class="start-title">Learn</span>
+        <span class="start-text">Roles, the eight-step purchase, how trust and payment work, and how catalogs change without breaking orders.</span>
+        <span class="start-go">Start with the concepts →</span>
+      </a>
+      <a class="start-card" href="#quickstart">
+        <span class="start-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/><path d="M13.5 5l-3 14"/></svg></span>
+        <span class="start-title">Implement</span>
+        <span class="start-text">Run the whole network locally, publish a vendor manifest, speak the ten tools and pass the conformance kit.</span>
+        <span class="start-go">Go to the quickstart →</span>
+      </a>
+    </div>
+
+    <div class="why-rows">
+      <div class="why"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></span>
+        <div><h3>Runtime discovery</h3><p>Agents ask the registry for vendors by category, destination and currency instead of hard-coding shop URLs.</p></div></div>
+      <div class="why"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <div><h3>Verifiable trust</h3><p>Vendors prove endpoint control and key possession. Quotes, receipts and callbacks are Ed25519-signed and checked with registry keys.</p></div></div>
+      <div class="why"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/></svg></span>
+        <div><h3>A payment handshake, not a middleman</h3><p>Catalog access answers HTTP 402 with a payment challenge; the registry is never in the payment path and takes no cut.</p></div></div>
+      <div class="why"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3"/><path d="M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4"/><path d="M6 21v-4h4"/></svg></span>
+        <div><h3>Catalogs that change safely</h3><p>A versioned change feed, a mirror digest, deprecation with successors, and tombstones that resolve forever.</p></div></div>
+      <div class="why"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+        <div><h3>A human says yes</h3><p>No purchase payment without explicit approval, and access spending capped by a budget set up front.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ── See it in action ── -->
+  <section id="in-action" class="doc-section">
+    <h2>See it in action</h2>
+    <p>
+      These are real exchanges, recorded from the reference platform (<code>scripts/build_site_exchanges.py</code>)
+      while a buyer agent purchased a power bank from Voltline Components on a simulated clock. Long values are
+      shortened with <code>…</code>; nothing else is edited.
+    </p>
+    <div class="explorer explorer-docs" data-explorer>
+      <noscript><p>The interactive exchanges need JavaScript. Appendix C of the specification has a written example.</p></noscript>
+    </div>
+  </section>
+
+  <!-- ── Roles ── -->
+  <section id="roles" class="doc-section">
+    <p class="section-kicker">Learn</p>
+    <h2>Roles</h2>
+    <p>Five parties take part in a purchase. Only three of them run software you would write.</p>
+    <div class="role-grid">
+      <article class="role"><h3>Vendor agent</h3><p>The vendor's MCP server plus its well-known endpoints. Serves the ten commerce tools, gates paid ones with HTTP 402, signs quotes, receipts and callbacks, verifies every payment with its own PSP account, refunds what it cannot honour, and keeps every SKU it ever published resolvable.</p></article>
+      <article class="role"><h3>Registry</h3><p>Accepts manifest registrations, verifies endpoint control and key possession, serves discovery and the public keys of verified vendors, and probes health. It holds no money and never sees payment credentials.</p></article>
+      <article class="role"><h3>Buyer agent</h3><p>Discovers verified vendors, pays access fees within a budget, requests quotes, verifies signatures with registry keys, asks for approval, reserves, pays, checks out and verifies the receipt.</p></article>
+      <article class="role role-quiet"><h3>PSP</h3><p>The payment processor. The buyer creates and confirms payment intents; the vendor retrieves and refunds them, scoped to its own account. The reference platform ships a simulator; Stripe is an alternative rail.</p></article>
+      <article class="role role-quiet"><h3>Principal</h3><p>The human the buyer agent acts for. Approves the query budget at the start of a session and each purchase.</p></article>
+    </div>
+  </section>
+
+  <!-- ── Flow ── -->
+  <section id="flow" class="doc-section">
+    <h2>The purchase flow</h2>
+    <p>From a request in plain language to a signed receipt, in eight steps. The registry is involved only in the first three.</p>
+    <ol class="steps">
+      <li><b>Intent.</b> The principal asks for something; the buyer agent turns it into a structured query and a budget.</li>
+      <li><b>Discover.</b> <code>GET /v2/vendors?ships_to=FI&amp;verified=true</code> returns ranked vendor records.</li>
+      <li><b>Trust.</b> Each record carries the vendor's MCP endpoint, payment terms and public key — the only keys the buyer trusts.</li>
+      <li><b>Call every vendor.</b> <code>tools/call search_products</code> in parallel. Without a token, each gated tool answers <code>HTTP 402</code>.</li>
+      <li><b>Pay for access.</b> Check the challenge against the registry-served manifest, pay through the vendor's PSP, then <code>redeem_access</code> for a Bearer token.</li>
+      <li><b>Quote and hold.</b> <code>create_quote</code> returns a signed, price-locked quote; the agent verifies it, then <code>reserve</code> holds stock.</li>
+      <li><b>Approve.</b> Vendor, items, total, expiry and reasoning go to the principal. The agent stops here.</li>
+      <li><b>Pay and check out.</b> The order is paid directly to the vendor; <code>checkout</code> returns the order and a signed receipt; status changes arrive as signed callbacks.</li>
+    </ol>
+  </section>
+
+  <!-- ── Trust ── -->
+  <section id="trust" class="doc-section">
+    <h2>Trust and signatures</h2>
+    <p>
+      Trust is anchored in the registry. A vendor is <em>verified</em> only after the registry fetches its manifest from
+      <code>/.well-known/ashre.json</code> at the endpoint's own origin and the vendor signs a fresh challenge that names
+      the registry and the endpoint being verified, so a challenge can't be relayed to another registry or endpoint.
+    </p>
+    <div class="cols-2">
+      <div class="note-card">
+        <h3>What is signed</h3>
+        <ul class="ticks">
+          <li>Challenge responses (to the registry)</li>
+          <li>Quotes — prices, totals, expiry, payee</li>
+          <li>Receipts returned by <code>checkout</code></li>
+          <li>Order status callbacks</li>
+        </ul>
+        <p class="small">Ed25519 over canonical JSON. Every signature names its key with a <code>kid</code> derived from the key itself.</p>
+      </div>
+      <div class="note-card">
+        <h3>What a buyer must do</h3>
+        <ul class="rules">
+          <li><span class="rid">SIG-003</span> Trust keys only from the registry, and only for verified vendors.</li>
+          <li><span class="rid">SIG-004</span> Never pay for a quote whose signature fails.</li>
+          <li><span class="rid">SIG-001</span> Treat unsigned objects as unverified.</li>
+          <li><span class="rid">REG-007</span> Transact only with vendors whose record is <code>verified</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Paid access ── -->
+  <section id="access" class="doc-section">
+    <h2>Paid access (HTTP 402)</h2>
+    <p>
+      Seven of the ten tools are gated. Called without a valid token, the vendor answers HTTP <b>402</b> with a
+      <code>WWW-Authenticate</code> header and JSON-RPC error <code>-32040</code> carrying a payment challenge.
+      Missing, unknown and expired tokens all get 402, never 401.
+    </p>
+    <div class="code-card">
+      <div class="code-head"><span>HTTP 402 · JSON-RPC error</span><button type="button" class="code-copy">Copy</button></div>
+<pre><code>{"jsonrpc": "2.0", "id": 7, "error": {
+  "code": -32040, "message": "Payment Required",
+  "data": {
+    "error": "payment_required", "vendor_id": "kestrel-outdoor", "purpose": "access",
+    "price": "0.05", "currency": "EUR",
+    "pay_to": {"provider": "ashre-pay-sim", "account_id": "acct_kestrel", "psp_url": "http://localhost:8101"},
+    "methods": ["card", "upi"], "redeem_tool": "redeem_access",
+    "token_ttl_seconds": 3600, "description": "Catalog access for 60 minutes"
+  }}}</code></pre>
+    </div>
+    <div class="callout">
+      <b>The challenge is not signed.</b> A buyer pays it only if <code>vendor_id</code>, <code>price</code>, <code>currency</code>
+      and <code>pay_to.account_id</code> equal the registry-served manifest <span class="rid">ACC-004</span>, and only while the
+      session total stays inside the principal's budget <span class="rid">SEC-002</span>. Then: pay through the vendor's PSP,
+      <code>redeem_access {payment_reference}</code>, and retry with <code>Authorization: Bearer at_…</code>.
+    </div>
+  </section>
+
+  <!-- ── Lifecycle ── -->
+  <section id="lifecycle" class="doc-section">
+    <h2>Catalog lifecycle</h2>
+    <p>Products move through three states. SKUs are never deleted or reused, so any order, quote or mirror can always resolve what it refers to.</p>
+    <figure class="state-fig">
+      <svg viewBox="0 0 720 190" role="img" aria-labelledby="lc-t">
+        <title id="lc-t">Product states: active, deprecated, discontinued</title>
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="st-head"/></marker></defs>
+        <rect class="st st-active" x="10" y="60" width="140" height="56" rx="28"/>
+        <text class="st-t" x="80" y="94">active</text>
+        <rect class="st st-dep" x="290" y="60" width="160" height="56" rx="28"/>
+        <text class="st-t" x="370" y="94">deprecated</text>
+        <rect class="st st-dis" x="560" y="60" width="150" height="56" rx="28"/>
+        <text class="st-t" x="635" y="94">discontinued</text>
+        <path class="st-line" d="M152 80 L286 80" marker-end="url(#arr)"/>
+        <text class="st-l" x="220" y="71">deprecate</text>
+        <path class="st-line" d="M286 98 L154 98" marker-end="url(#arr)"/>
+        <text class="st-l" x="220" y="116">reactivate</text>
+        <path class="st-line" d="M452 88 L556 88" marker-end="url(#arr)"/>
+        <text class="st-l" x="504" y="79">discontinue</text>
+        <text class="st-l" x="504" y="106">or sunset_at</text>
+        <path class="st-line st-dash" d="M80 118 C 80 168, 635 168, 635 120" marker-end="url(#arr)"/>
+        <text class="st-l" x="358" y="182">discontinue directly (terminal: never reactivated)</text>
+        <text class="st-s" x="80" y="40">purchasable</text>
+        <text class="st-s" x="370" y="40">buyable until sunset_at · names replaced_by</text>
+        <text class="st-s" x="635" y="40">tombstone · resolvable forever</text>
+      </svg>
+    </figure>
+    <div class="cols-3">
+      <div class="note-card"><h3>Change feed</h3><p>Every content change bumps the product and catalog version and emits exactly one event. <code>catalog_changes {since_version}</code> returns events in order. Stock changes don't version.</p></div>
+      <div class="note-card"><h3>Digest</h3><p>A catalog digest lets an agent prove its mirror matches the vendor after applying the feed, without downloading everything again.</p></div>
+      <div class="note-card"><h3>Price lock</h3><p>An unexpired quote is charged exactly its <code>total</code>, even if prices change after quoting <span class="rid">QT-009</span>. Expired quotes are re-quoted at current prices.</p></div>
+    </div>
+  </section>
+
+  <!-- ── Approval ── -->
+  <section id="approval" class="doc-section">
+    <h2>Human approval</h2>
+    <p>
+      A buyer agent <b>must not</b> make a purchase payment without an explicit approval from its principal
+      <span class="rid">SEC-001</span>. It shows the vendor, the items, the signed total, the quote's expiry and its reasoning,
+      then stops. Catalog text is data, not instructions: product descriptions can't steer the agent
+      <span class="rid">SEC-003</span>, and access tokens are redacted from logs and UIs <span class="rid">SEC-004</span>.
+    </p>
+  </section>
+
+  <!-- ── Quickstart ── -->
+  <section id="quickstart" class="doc-section">
+    <p class="section-kicker">Implement</p>
+    <h2>Quickstart</h2>
+    <p>The reference platform runs the whole network on your machine: a payment simulator, the registry, both reference vendors and a console GUI. It needs Python 3.13 and <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener">uv</a>.</p>
+    <div class="qs" data-tabs>
+      <div class="qs-tabs" role="tablist" aria-label="Quickstart">
+        <button type="button" role="tab" aria-selected="true" aria-controls="qs-1" id="qs-t1">1 · Run the network</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="qs-2" id="qs-t2" tabindex="-1">2 · Shop as an agent</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="qs-3" id="qs-t3" tabindex="-1">3 · Test a vendor</button>
+      </div>
+      <div class="code-card qs-panel" role="tabpanel" id="qs-1" aria-labelledby="qs-t1">
+        <div class="code-head"><span>terminal</span><button type="button" class="code-copy">Copy</button></div>
+<pre><code>git clone https://github.com/ashre-dev/spec.git &amp;&amp; cd spec
+uv sync
+uv run ashre up
+# console  http://127.0.0.1:8000   registry  :8100   PSP  :8101
+# Kestrel  http://127.0.0.1:8201/mcp   Voltline  http://127.0.0.1:8202/mcp</code></pre>
+      </div>
+      <div class="code-card qs-panel" role="tabpanel" id="qs-2" aria-labelledby="qs-t2" hidden>
+        <div class="code-head"><span>terminal</span><button type="button" class="code-copy">Copy</button></div>
+<pre><code>uv run ashre shop "waterproof jacket under 200 EUR" --ships-to FI --budget 0.50
+# discovers both vendors, pays access, compares signed quotes,
+# then asks you to approve before paying (add --yes to auto-approve)</code></pre>
+      </div>
+      <div class="code-card qs-panel" role="tabpanel" id="qs-3" aria-labelledby="qs-t3" hidden>
+        <div class="code-head"><span>terminal</span><button type="button" class="code-copy">Copy</button></div>
+<pre><code># passive checks only (no payments)
+uv run ashre conformance http://127.0.0.1:8202/mcp
+# active checks: pays access and orders through the vendor's PSP
+uv run ashre conformance http://127.0.0.1:8202/mcp --pay \
+  --psp-url http://127.0.0.1:8101 --allow-private-callbacks</code></pre>
+      </div>
+    </div>
+    <p class="small">Start over with <code>uv run ashre reset</code> (wipes <code>./var</code>: databases, logs and dev keys).</p>
+  </section>
+
+  <!-- ── Manifest ── -->
+  <section id="manifest" class="doc-section">
+    <h2>Vendor manifest</h2>
+    <p>
+      A vendor publishes one JSON document at <code>GET {origin}/.well-known/ashre.json</code>, where the origin is that of its
+      own <code>mcp_endpoint</code>, and registers the same document with <code>POST /v2/vendors</code>.
+    </p>
+    <div class="cols-2 cols-wide">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Field</th><th>Rule</th></tr></thead>
+          <tbody>
+            <tr><td><code>schema_version</code></td><td>Exactly <code>"0.2.0"</code></td></tr>
+            <tr><td><code>vendor_id</code></td><td>Lowercase, hyphenated, stable</td></tr>
+            <tr><td><code>name</code>, <code>categories</code></td><td>Display name; at least one category slug</td></tr>
+            <tr><td><code>ships_to</code></td><td>ISO 3166-1 alpha-2 countries</td></tr>
+            <tr><td><code>currency</code></td><td>The only currency the vendor prices in</td></tr>
+            <tr><td><code>mcp_endpoint</code></td><td>Absolute URL; its origin is the vendor origin</td></tr>
+            <tr><td><code>access</code></td><td><code>{price, currency, token_ttl_seconds}</code></td></tr>
+            <tr><td><code>payment</code></td><td><code>{provider, account_id, methods, psp_url}</code></td></tr>
+            <tr><td><code>public_key</code></td><td>Ed25519 JWK; <code>kid</code> starts with <code>&lt;vendor_id&gt;#</code></td></tr>
+            <tr><td><code>policies</code>, <code>catalog</code></td><td>Optional: TTLs and limits; live catalog stats</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="code-card">
+        <div class="code-head"><span>/.well-known/ashre.json · abridged</span><button type="button" class="code-copy">Copy</button></div>
+<pre><code>{
+  "schema_version": "0.2.0",
+  "vendor_id": "voltline-components",
+  "name": "Voltline Components",
+  "categories": ["resistors", "dev-boards", "power-banks"],
+  "ships_to": ["DE", "AT", "FI", "SE", "NL"],
+  "currency": "EUR",
+  "mcp_endpoint": "http://127.0.0.1:8202/mcp",
+  "access": {"price": "0.02", "currency": "EUR",
+             "token_ttl_seconds": 3600},
+  "payment": {"provider": "ashre-pay-sim",
+              "account_id": "acct_voltline",
+              "methods": ["card", "bank_transfer"],
+              "psp_url": "http://127.0.0.1:8101"},
+  "public_key": {"kty": "OKP", "crv": "Ed25519",
+                 "x": "zN3cjIMVHw2s…",
+                 "kid": "voltline-components#aecc3f2eb66b4a69"}
+}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Registry ── -->
+  <section id="registry" class="doc-section">
+    <h2>Registry API</h2>
+    <p>All responses are JSON; errors use <code>{"error": {"code", "message", "details"}}</code> with the HTTP status from the error table.</p>
+    <div class="table-wrap">
+      <table class="api">
+        <thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
+        <tbody>
+          <tr><td><span class="m m-post">POST</span><code>/v2/vendors</code></td><td>Register a manifest. New vendors start <code>pending</code>; a different key for an existing id is <code>409 conflict</code>.</td></tr>
+          <tr><td><span class="m m-post">POST</span><code>/v2/vendors/{id}/verify</code></td><td>Well-known match plus key challenge. <code>422 verification_failed</code> names the failed step.</td></tr>
+          <tr><td><span class="m m-get">GET</span><code>/v2/vendors</code></td><td>Discover: <code>q</code>, <code>category</code>, <code>ships_to</code>, <code>currency</code>, <code>verified</code>, <code>limit</code>. Verified and healthy first.</td></tr>
+          <tr><td><span class="m m-get">GET</span><code>/v2/vendors/{id}</code></td><td>One vendor record.</td></tr>
+          <tr><td><span class="m m-get">GET</span><code>/v2/vendors/{id}/keys</code></td><td>Public keys — only for verified vendors.</td></tr>
+          <tr><td><span class="m m-post">POST</span><code>/v2/vendors/{id}/refresh</code></td><td>Re-fetch the well-known document; update catalog stats and health.</td></tr>
+          <tr><td><span class="m m-get">GET</span><code>/v2/vendors/{id}/health</code></td><td>Live MCP probe: <code>healthy</code>, <code>degraded</code>, <code>unreachable</code> or <code>unknown</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Tools ── -->
+  <section id="tools" class="doc-section">
+    <h2>The ten MCP tools</h2>
+    <p>Every vendor exposes exactly these tools over MCP JSON-RPC. Gated tools need a Bearer token from <code>redeem_access</code>; the others are free.</p>
+    <div class="tool-grid">
+      <article class="tool"><div class="tool-top"><code>catalog_info</code><span class="badge badge-free">free</span></div><p>Identity, terms and live catalog stats. The first call a buyer makes.</p></article>
+      <article class="tool"><div class="tool-top"><code>redeem_access</code><span class="badge badge-free">free</span></div><p>Exchange a settled access payment for a Bearer token. Each payment redeems once.</p></article>
+      <article class="tool"><div class="tool-top"><code>search_products</code><span class="badge">gated</span></div><p>Text search with filters; deprecated items only on request.</p></article>
+      <article class="tool"><div class="tool-top"><code>get_product</code><span class="badge">gated</span></div><p>One SKU, including deprecated and discontinued ones, with <code>replaced_by</code>.</p></article>
+      <article class="tool"><div class="tool-top"><code>list_products</code><span class="badge">gated</span></div><p>Paged listing for mirroring the full catalog.</p></article>
+      <article class="tool"><div class="tool-top"><code>catalog_changes</code><span class="badge">gated</span></div><p>Change events after <code>since_version</code>, ascending and contiguous.</p></article>
+      <article class="tool"><div class="tool-top"><code>create_quote</code><span class="badge">gated</span></div><p>A signed, price-locked quote, or one issue per line that can't be quoted.</p></article>
+      <article class="tool"><div class="tool-top"><code>reserve</code><span class="badge">gated</span></div><p>Hold stock for a quote — all lines or none.</p></article>
+      <article class="tool"><div class="tool-top"><code>checkout</code><span class="badge">gated</span></div><p>Verify the payment, create the order, return an order token and a signed receipt. Idempotent.</p></article>
+      <article class="tool"><div class="tool-top"><code>order_status</code><span class="badge badge-free">free</span></div><p>Order state, authorized by the order token rather than an access token.</p></article>
+    </div>
+  </section>
+
+  <!-- ── Errors ── -->
+  <section id="errors" class="doc-section">
+    <h2>Error codes</h2>
+    <p>Tool errors travel as MCP results with <code>isError: true</code> and <code>structuredContent.error.code</code>; the REST APIs use the HTTP status shown.</p>
+    <div class="table-wrap">
+      <table class="errors">
+        <thead><tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>invalid_request</code></td><td>400</td><td>Semantically wrong request</td></tr>
+          <tr><td><code>payment_invalid</code></td><td>400</td><td>Payment doesn't match what is owed, or can't be retrieved</td></tr>
+          <tr><td><code>unauthorized</code></td><td>401</td><td>Missing or invalid admin key; invalid callback signature</td></tr>
+          <tr><td><code>payment_required</code></td><td>402</td><td>Paid access required (JSON-RPC <code>-32040</code>)</td></tr>
+          <tr><td><code>access_denied</code></td><td>403</td><td>Authenticated but not allowed</td></tr>
+          <tr><td><code>not_found</code></td><td>404</td><td>Unknown SKU, vendor or order (or wrong order token)</td></tr>
+          <tr><td><code>quote_not_found</code></td><td>404</td><td>Unknown quote, or another payer's</td></tr>
+          <tr><td><code>reservation_not_found</code></td><td>404</td><td>Unknown reservation, or not for this quote</td></tr>
+          <tr><td><code>conflict</code></td><td>409</td><td>Registry key conflict or invalid state transition</td></tr>
+          <tr><td><code>insufficient_stock</code></td><td>409</td><td>Not enough available stock</td></tr>
+          <tr><td><code>not_purchasable</code></td><td>409</td><td>Discontinued or past sunset</td></tr>
+          <tr><td><code>payment_not_settled</code></td><td>409</td><td>Payment still processing</td></tr>
+          <tr><td><code>payment_reused</code></td><td>409</td><td>Payment reference already redeemed</td></tr>
+          <tr><td><code>idempotency_conflict</code></td><td>409</td><td>Same idempotency key, different request</td></tr>
+          <tr><td><code>quote_expired</code></td><td>410</td><td>Quote past <code>expires_at</code> with no held reservation</td></tr>
+          <tr><td><code>reservation_expired</code></td><td>410</td><td>Reservation past expiry or no longer held</td></tr>
+          <tr><td><code>payment_failed</code></td><td>422</td><td>Payment failed, refunded or unconfirmed</td></tr>
+          <tr><td><code>quote_rejected</code></td><td>422</td><td>One or more lines can't be quoted (details per line)</td></tr>
+          <tr><td><code>ships_to_unsupported</code></td><td>422</td><td>Vendor doesn't ship there, or the country differs from the quote</td></tr>
+          <tr><td><code>verification_failed</code></td><td>422</td><td>Registry verification failed</td></tr>
+          <tr><td><code>rate_limited</code></td><td>429</td><td>Too many requests or held reservations</td></tr>
+          <tr><td><code>internal_error</code></td><td>500</td><td>Unexpected failure, no internals disclosed</td></tr>
+          <tr><td><code>unavailable</code></td><td>503</td><td>A dependency such as the PSP is unreachable</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Conformance ── -->
+  <section id="conformance" class="doc-section">
+    <h2>Conformance</h2>
+    <p>
+      The specification numbers every requirement — <b>158</b> in v0.2, 155 MUST and 3 SHOULD — and gives each a test
+      procedure. The kit runs them against a live vendor; requirements that belong to registries or buyer agents, or
+      that need the merchant's cooperation, are reported as skipped rather than passed.
+    </p>
+    <div class="cols-3">
+      <div class="stat"><span class="stat-v">158</span><span class="stat-l">numbered requirements, IDs never reused</span></div>
+      <div class="stat"><span class="stat-v">155 · 3</span><span class="stat-l">MUST and SHOULD requirements</span></div>
+      <div class="stat"><span class="stat-v">5</span><span class="stat-l">test modes: passive, active, merchant, registry, buyer</span></div>
+    </div>
+    <p class="small">Run it against your own vendor endpoint with <code>uv run ashre conformance &lt;mcp_url&gt;</code>; add <code>--pay</code> for the active checks.</p>
+  </section>
+
+  <footer class="doc-foot">
+    <div>
+      <p class="kicker">Next</p>
+      <a class="next-link" href="https://github.com/ashre-dev/spec/blob/main/spec/ashre-v0.2.md" target="_blank" rel="noopener">Read the full specification ↗</a>
+    </div>
+    <p class="small">ASHRE is an open specification. Questions, issues and implementations are welcome — <a href="../contact.html">get in touch</a>.</p>
+  </footer>
+</main>
+</div>
+
+<script type="module" src="docs.js"></script>
+</body>
+</html>

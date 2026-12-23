@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- ASHRE: an ash A (the trikona, Shiva) whose crossbar is the red bindu (Parvati) -->
+  <style>.ash{stroke:#8E837A}.bindu{fill:#D11D1F}@media (prefers-color-scheme:dark){.ash{stroke:#B5AAA0}.bindu{fill:#E84040}}</style>
+  <path class="ash" d="M5.5 28 L16 4.5 L26.5 28" fill="none" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="bindu" cx="16" cy="20.2" r="3.7"/>
+</svg>

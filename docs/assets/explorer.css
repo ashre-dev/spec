@@ -1,0 +1,36 @@
+/* Protocol explorer — shared by the landing page and the docs. Expects these tokens from the page:
+   --ink --cream --cream-raise --line-ink --ink-lo --fg --fg-mid --fg-lo --line --bg-deep
+   --gold --mint --accent --accent-hi --mono --sans --ease */
+.explorer { margin-top: 48px; }
+.x-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.x-tab { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--line-ink); background: var(--cream-raise); color: var(--ink); border-radius: 999px; padding: 9px 16px; font: 600 0.9rem var(--sans); cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.x-tab:hover { border-color: var(--ink-lo); }
+.x-tab[aria-selected="true"] { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+.x-tab-n { font-family: var(--mono); font-size: 0.72rem; opacity: 0.6; }
+.x-panel { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr); gap: 26px; background: var(--ink); color: var(--fg); border-radius: 18px; padding: clamp(20px, 3vw, 30px); min-height: 380px; }
+.x-panel:focus-visible { outline-offset: 4px; }
+.x-intro h3 { font-size: 1.45rem; letter-spacing: -0.03em; line-height: 1.15; margin-bottom: 12px; }
+.x-intro p { color: var(--fg-mid); font-size: 0.98rem; }
+.x-replay { margin-top: 18px; background: transparent; border: 1px solid var(--line); color: var(--fg-mid); border-radius: 999px; padding: 6px 14px; font: 500 0.8rem var(--mono); cursor: pointer; }
+.x-replay:hover { color: var(--fg); border-color: var(--fg-lo); }
+.x-steps { display: grid; gap: 16px; min-width: 0; }
+.x-step { display: grid; gap: 8px; min-width: 0; opacity: 0; transform: translateY(12px); transition: opacity 0.5s var(--ease), transform 0.5s var(--ease); }
+.x-step.in { opacity: 1; transform: none; }
+.x-who { font-family: var(--mono); font-size: 0.74rem; color: var(--gold); letter-spacing: 0.04em; }
+.x-block { background: var(--bg-deep); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.x-block-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.x-label { font-family: var(--mono); font-size: 0.72rem; color: var(--fg-lo); text-transform: uppercase; letter-spacing: 0.1em; margin-right: auto; }
+.x-status { font-family: var(--mono); font-size: 0.72rem; padding: 2px 8px; border-radius: 6px; }
+.x-status.s-200, .x-status.s-201 { color: var(--mint); background: rgba(127, 224, 168, 0.1); }
+.x-status.s-402 { color: var(--accent-hi); background: rgba(232, 64, 64, 0.16); }
+.x-copy { background: transparent; border: 1px solid var(--line); color: var(--fg-mid); border-radius: 6px; font: 500 0.7rem var(--mono); padding: 3px 8px; cursor: pointer; }
+.x-copy:hover { color: var(--fg); }
+.x-pre { margin: 0; padding: 12px 14px; max-height: 300px; overflow: auto; font: 0.78rem/1.6 var(--mono); color: var(--fg); }
+.x-line { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--gold); }
+.j-key { color: #DDD3C7; }
+.j-str { color: #E6B88E; }
+.j-num { color: #F59A8F; }
+.j-lit { color: #F59A8F; font-style: italic; }
+@media (max-width: 900px) { .x-panel { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .x-step { opacity: 1; transform: none; transition: none; } }
+
