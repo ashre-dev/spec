@@ -135,3 +135,37 @@ async def test_r1_15_failed_bank_transfer_cancels_the_pending_order_and_releases
     status = await session.order_status(placed.order.order_id, placed.order_token)
     assert status.order.status == "cancelled" and status.order.status_sequence == 2
     assert (await stack.admin("north-gear", "GET", "/admin/products/NG-HL-300")).json()["stock"] == 50
+
+
+async def test_r1_04_cancelled_pending_order_is_refunded_once_the_transfer_settles(stack):
+    """Merchant cancels a pending bank-transfer order; when the PSP settles it, the vendor refunds it —
+    lazily on ordinary traffic once the R2-10 sweep rate limit (60 s) allows; a later sweep is a no-op."""
+    trust = TrustStore(stack.registry_url, stack.http, clock=stack.clock)
+    wallet = BuyerWallet(stack.wallet(), QueryBudget(limit="0.50"), payer_id="buyer-cancel", method="bank_transfer",
+                         clock=stack.clock)
+    record = (await trust.discover(q="north"))[0]
+    session = VendorSession(record, stack.http, clock=stack.clock)
+    await session.connect()
+    await session.ensure_access(wallet)
+    signed = await session.quote([{"sku": "NG-HL-300", "quantity": 1}], "FI")
+    reservation = await session.reserve(signed.quote.quote_id)
+    payment = await wallet.pay_order(signed.raw, Approval.grant(signed.raw, clock=stack.clock))
+    placed = await session.checkout(signed.quote.quote_id, payment_reference=payment.id, shipping=SHIP,
+                                    reservation_id=reservation.reservation_id)
+    assert placed.order.status == "pending_payment"
+
+    resp = await stack.admin("north-gear", "POST", f"/admin/orders/{placed.order.order_id}/status", json={"status": "cancelled"})
+    assert resp.status_code == 200, resp.text
+    await stack.psp_admin().settle(payment.id)
+
+    async def psp_status() -> str:
+        intents = await stack.psp_admin().list_for("acct_north")
+        return next(i.status for i in intents if i.id == payment.id)
+
+    # lazily, after the sweep rate limit window, on ordinary vendor traffic
+    stack.clock.advance(seconds=61)
+    await session.order_status(placed.order.order_id, placed.order_token)
+    assert await psp_status() == "refunded"
+    r = await stack.admin("north-gear", "POST", "/admin/maintenance/refunds")  # idempotent: nothing left to do
+    assert r.status_code == 200, r.text
+    assert await psp_status() == "refunded"
