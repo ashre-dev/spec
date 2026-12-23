@@ -66,7 +66,7 @@ async def test_without_a_wallet_passive_checks_pass_and_active_ones_skip(network
     report = await run_conformance(network.vendors[KESTREL].mcp_endpoint, network.http, clock=network.clock)
     assert report.ok
     passive = [r[0] for r in REQUIREMENTS if r[4] == "P" and r[0] != "ASHRE-CONV-006"]  # listing SKUs is gated
-    assert report.status("ASHRE-CONV-006") == "skip" and "gated" in report.by_id("ASHRE-CONV-006").detail
+    assert report.status("ASHRE-CONV-006") == "skip" and "paid access" in report.by_id("ASHRE-CONV-006").detail
     assert all(report.status(rid) == "pass" for rid in passive), [
         (rid, report.by_id(rid).detail) for rid in passive if report.status(rid) != "pass"]
     assert report.status("ASHRE-QT-004") == "skip" and "PaymentWallet" in report.by_id("ASHRE-QT-004").detail
