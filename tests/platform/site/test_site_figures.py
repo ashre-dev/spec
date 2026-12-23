@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import re
+import typing
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from ashre.conformance.requirements import REQUIREMENTS
+from ashre.protocol.models import PaymentMethod
 from ashre.protocol.tools import TOOL_NAMES, TOOLS
 from ashre.seed import load_catalog
 from ashre.seed.scenarios import refresh_plan
@@ -42,12 +44,23 @@ def counts() -> dict[str, int]:
     return {v: len(load_catalog(v).products) for v in ("kestrel-outdoor", "voltline-components")}
 
 
-def test_landing_product_counts_match_the_seed_catalogs(counts):
+def test_demo_catalog_counts_match_the_seed_catalogs(counts):
+    """The SKU counts describe the two demo vendors only, and the page says so."""
     kestrel, voltline = counts["kestrel-outdoor"], counts["voltline-components"]
     assert f'data-count="{kestrel}"' in LANDING
     assert f'data-count="{voltline}"' in LANDING
-    assert f'data-count="{kestrel + voltline}"' in LANDING
     assert f"verified · {kestrel} SKUs" in LANDING and f"verified · {voltline} SKUs" in LANDING
+
+
+def test_headline_numbers_do_not_depend_on_the_demo_vendors(counts):
+    """The stats band states protocol facts; catalog sizes appear only where they are labelled demo data."""
+    band = LANDING[LANDING.index('class="band-cream numbers"'):LANDING.index('id="flow"')]
+    for n in (*counts.values(), sum(counts.values())):
+        assert f'data-count="{n}"' not in band
+    methods = typing.get_args(PaymentMethod)
+    assert f'data-count="{len(methods)}"' in band and "card, UPI and bank transfer" in band
+    assert set(methods) == {"card", "upi", "bank_transfer"}
+    assert "Two demo vendors ship with the spec" in LANDING and "not a live network" in LANDING
 
 
 def test_kestrel_family_count_on_the_landing_page():
