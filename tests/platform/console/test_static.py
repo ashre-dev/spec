@@ -114,3 +114,29 @@ def test_tokens_define_light_and_dark_themes_and_reduced_motion():
                   "--focus-ring", "--font-mono", "--radius-md", "--shadow-2"):
         assert f"{token}:" in css
     assert "@import" not in css and "url(http" not in css
+
+
+def test_every_named_es_module_import_exists_in_its_module():
+    """A missing export breaks module linking (and so the whole GUI); check every named import."""
+    export_re = re.compile(r"export\s+(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)")
+    export_list_re = re.compile(r"export\s*\{([^}]*)\}")
+    import_re = re.compile(r"import\s*\{([^}]*)\}\s*from\s*[\"']([^\"']+)[\"']")
+    star_re = re.compile(r"import\s*\*\s*as\s+\w+\s+from\s*[\"']([^\"']+)[\"']")
+    files = {p.resolve(): p.read_text(encoding="utf-8") for p in (STATIC / "js").rglob("*.js")}
+
+    def exports(path):
+        text = files[path]
+        names = set(export_re.findall(text))
+        for group in export_list_re.findall(text):
+            names.update(part.split(" as ")[-1].strip() for part in group.split(",") if part.strip())
+        return names
+
+    for path, text in files.items():
+        for spec in star_re.findall(text):
+            assert (path.parent / spec).resolve() in files, f"{path.name}: missing module {spec}"
+        for names, spec in import_re.findall(text):
+            target = (path.parent / spec).resolve()
+            assert target in files, f"{path.name}: missing module {spec}"
+            available = exports(target)
+            for name in (n.split(" as ")[0].strip() for n in names.split(",") if n.strip()):
+                assert name in available, f"{path.name} imports {name!r} which {spec} does not export"
