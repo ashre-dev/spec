@@ -15,7 +15,7 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 | M4.1 Security (R1) | `v0.2-m4.1-security-r1` | 535e8c2 | 1130 / ~120 | R1 fixed | 3 blockers + 12 majors closed; reviewer probes became regression tests |
 | M5 Buyer | `v0.2-m5-buyer` | 535e8c2 | 1130 / 268 | R1 fixed | BuyerAgent; 23 e2e tests on the real network |
 | M6 Console | | | | | |
-| M7 Lifecycle | | | | | |
+| M7 Lifecycle | `v0.2-m7-lifecycle` | 6ec7ba4 | 1145 / ~60 | R2 pending | S6 continuity; conformance kit 0 failures on both vendors |
 | M8 Hardening | | | | | |
 | M9 Validated | | | | | |
 
@@ -28,7 +28,7 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 | S3 | Large catalog + volume discount | ✅ `e2e/test_s3_large_catalog.py` (100× 10 kΩ → 12 %, 10× → 5 %) | M9 | |
 | S4 | Reorder follows deprecation successor | ✅ `e2e/test_s4_reorder_successor.py` (real 2027-Q1 refresh; PD45 → G2; mirror digest equal) | M9 | |
 | S5 | Discontinued → alternatives | ✅ `e2e/test_s5_discontinued_alternatives.py` (Kestrel mat) | M9 | |
-| S6 | Mirror continuity at 600 SKUs | | | |
+| S6 | Mirror continuity at 600 SKUs | ✅ `lifecycle/test_s6_mirror_continuity.py` (refresh, retention overflow → resync, edits during paging) | M9 | digest equality |
 | S7 | Price lock across a price change | ✅ `e2e/test_s7_price_lock.py` | M9 | |
 | S8 | Security abuse cases | ✅ `e2e/test_s8_security.py` + R0/R1 regression tests | M9 | |
 | S9 | GUI over live A2A stack | | | |
