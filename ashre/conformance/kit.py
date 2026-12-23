@@ -296,6 +296,7 @@ class Kit:
         elif self.wallet is None:
             self.skip_all([r for r, res in self.results.items() if res.mode.startswith("A")],
                           "no PaymentWallet supplied: active checks need paid access")
+            self.skip_all(["CONV-006"], "listing SKUs needs paid access (list_products is gated); pass a wallet")
         else:
             await self.phase_paid()
         await self.phase_aggregate()
