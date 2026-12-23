@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS buyer_orders (
     session_id TEXT,
     order_token TEXT,
     callback_sequence INTEGER NOT NULL DEFAULT 0,
+    callbacks TEXT,
     body_json TEXT NOT NULL,
     receipt_json TEXT,
     receipt_verified INTEGER NOT NULL DEFAULT 0,
@@ -104,6 +105,9 @@ class OrderRecord:
     """Highest status sequence applied: a vendor callback's ``sequence`` or a saved order's
     ``status_sequence`` (0 = none)."""
     order_token_hint: str | None = None
+    callbacks: str | None = None
+    """``on`` (the vendor pushes signed status callbacks), ``off`` (follow the order by polling
+    ``refresh_order``: no callback URL, or the vendor refused it, R2-01) or None (unknown)."""
     """Redacted ``order_token`` (``abc…wxyz``), safe to show; the secret is ``OrderBook.order_token``."""
 
     @property
@@ -122,6 +126,7 @@ class OrderRecord:
             "receipt_reason": self.receipt_reason, "tracking_number": self.tracking_number,
             "session_id": self.session_id, "created_at": self.created_at, "updated_at": self.updated_at,
             "callback_sequence": self.callback_sequence, "order_token_hint": self.order_token_hint,
+            "callbacks": self.callbacks,
             "history": [h.__dict__ for h in self.history],
         }
 
@@ -169,6 +174,9 @@ class OrderBook:
         self._db.row_factory = sqlite3.Row
         with self._lock:
             self._db.executescript(_SCHEMA)
+            columns = {r["name"] for r in self._db.execute("PRAGMA table_info(buyer_orders)")}
+            if "callbacks" not in columns:  # order books created before R2-01
+                self._db.execute("ALTER TABLE buyer_orders ADD COLUMN callbacks TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -184,12 +192,14 @@ class OrderBook:
         receipt_verification: Any = None,
         session_id: str | None = None,
         source: str = "checkout",
+        callbacks: str | None = None,
     ) -> OrderRecord:
         """Insert or replace an order with its receipt and the receipt's verification result.
 
         ``raw`` is the order dict as received (its ``receipt`` is stored verbatim for later
         re-verification). Saving an order again (e.g. ``pending_payment`` → ``confirmed`` after
-        ``order_status``) updates it and appends to its history.
+        ``order_status``) updates it and appends to its history. ``callbacks`` (``on``/``off``) records
+        whether the vendor will push status callbacks for this order; None keeps the stored value.
         """
         raw_dict = dict(raw) if raw is not None else (dict(order) if isinstance(order, dict) else order.model_dump(mode="json"))
         token = raw_dict.pop("order_token", None) or (order.order_token if isinstance(order, Order) else None)
@@ -199,7 +209,8 @@ class OrderBook:
         now = utc_iso(self.clock.now())
         with self._lock:
             existing = self._db.execute(
-                "SELECT created_at, session_id, order_token, callback_sequence, status, status_at, tracking_number"
+                "SELECT created_at, session_id, order_token, callback_sequence, status, status_at, tracking_number,"
+                " callbacks"
                 " FROM buyer_orders WHERE order_id = ?", (model.order_id,)).fetchone()
             created = existing["created_at"] if existing else now
             sess = session_id or (existing["session_id"] if existing else None)
@@ -214,18 +225,19 @@ class OrderBook:
                 status, status_at = existing["status"], existing["status_at"]
             if existing is not None:
                 tracking = tracking or existing["tracking_number"]
+                callbacks = callbacks or existing["callbacks"]
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 self._db.execute(
                     "INSERT OR REPLACE INTO buyer_orders (order_id, vendor_id, quote_id, payer_id, status, status_at,"
                     " total, currency, payment_reference, tracking_number, session_id, order_token, callback_sequence,"
-                    " body_json, receipt_json, receipt_verified, receipt_kid, receipt_reason, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " body_json, receipt_json, receipt_verified, receipt_kid, receipt_reason, created_at, updated_at,"
+                    " callbacks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (model.order_id, model.vendor_id, model.quote_id, model.payer_id, status,
                      status_at, model.total, model.currency, model.payment_reference, tracking,
                      sess, token, sequence, json.dumps(raw_dict, sort_keys=True, ensure_ascii=False),
                      json.dumps(receipt_raw, sort_keys=True, ensure_ascii=False) if receipt_raw is not None else None,
-                     1 if verified else 0, kid, reason, created, now),
+                     1 if verified else 0, kid, reason, created, now, callbacks),
                 )
                 self._history(model.order_id, model.status.value, model.updated_at, source, verified=True,
                               applied=True, reason=None, payload=None)
@@ -308,6 +320,7 @@ class OrderBook:
             session_id=row["session_id"], created_at=row["created_at"], updated_at=row["updated_at"], history=hist,
             callback_sequence=int(row["callback_sequence"]),
             order_token_hint=redact({"order_token": row["order_token"]})["order_token"] if row["order_token"] else None,
+            callbacks=row["callbacks"],
         )
 
     def get(self, order_id: str) -> OrderRecord | None:

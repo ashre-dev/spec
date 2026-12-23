@@ -334,7 +334,24 @@ async def test_an_expired_quote_that_cannot_be_renewed_fails_cleanly(agent, ledg
     assert types(session)[-3:] == ["quote.rejected", "quote.rejected", "session.failed"]
 
 
-async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel, ledger, clock):
+class ReadableWallet:
+    """The ledger's wallet plus a payer-scoped ``retrieve``, like ``PspWallet`` (to confirm refunds)."""
+
+    def __init__(self, ledger):
+        self.ledger, self.inner = ledger, ledger.wallet()
+
+    async def pay(self, **kw):
+        return await self.inner.pay(**kw)
+
+    async def retrieve(self, payment_reference, payer_id):
+        intent = self.ledger.intents[payment_reference]
+        assert intent.payer_id == payer_id
+        return intent
+
+
+async def test_a_refund_confirmed_by_the_processor_is_reported_and_requoted(agent, net, kestrel, ledger, clock):
+    """R2-08: the vendor's ``refunded: true`` is checked with the PSP before the shopper is told."""
+    agent.payment_wallet = ReadableWallet(ledger)
     # The vendor sees the checkout only after quote and reservation expired: it refunds (§4.13.4).
     net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", before=lambda _: clock.advance(1000),
                                                    times=1))
@@ -345,6 +362,7 @@ async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel,
     assert session.state == S.AWAITING_APPROVAL
     refund = next(e for e in session.events if e.type == E.QUOTE_REJECTED and e.data.get("refunded"))
     assert refund.actor == "kestrel-outdoor" and refund.data["code"] == "quote_expired"
+    assert refund.data["refund_confirmed"] is True
     [paid] = order_payments(ledger)
     assert ledger.intents[paid.id].status == m.PaymentIntentStatus.REFUNDED
     assert session.wallet.ledger.total("order") == Decimal("0.00")
@@ -354,6 +372,44 @@ async def test_a_refunded_checkout_is_reported_and_requoted(agent, net, kestrel,
     await agent.decide(session.id, approve=True, offer_id=fresh.offer_id)
     await agent.wait(session.id, timeout=10)
     assert session.state == S.COMPLETED and session.order.order.quote_id == fresh.quote_id
+
+
+async def test_a_refund_claim_the_processor_does_not_confirm_is_not_believed(agent, net, kestrel, ledger, clock):
+    """R2-08: a vendor answering ``refunded: true`` while keeping the money gets no second payment."""
+    agent.payment_wallet = ReadableWallet(ledger)
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", times=1, fail={
+        "code": "not_purchasable", "message": "gone", "details": {"refunded": True}}))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_unconfirmed"
+    [paid] = order_payments(ledger)
+    assert ledger.intents[paid.id].status == m.PaymentIntentStatus.SUCCEEDED
+    assert session.wallet.ledger.total("order") == Decimal(paid.amount())  # still counted as spent
+    assert session.pending_checkout is not None and len(order_payments(ledger)) == 1
+
+
+async def test_without_a_way_to_read_payments_a_refund_claim_stays_unconfirmed(agent, net, kestrel, ledger, clock):
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", before=lambda _: clock.advance(1000),
+                                                   times=1))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_unconfirmed"
+    assert "unknown" in session.error
+
+
+async def test_a_refund_pending_on_settlement_is_its_own_outcome(agent, net, kestrel, ledger):
+    """R2-08: ``refund_pending`` is reported honestly and the payment keeps counting."""
+    net.transport.mount(kestrel.origin, ToolTamper(kestrel.app, tool="checkout", times=1, fail={
+        "code": "insufficient_stock", "message": "sold out",
+        "details": {"refunded": False, "refund_pending": True, "refund_on_settle": True}}))
+    session = await ready(agent)
+    await agent.decide(session.id, approve=True)
+    await agent.wait(session.id, timeout=10)
+    assert session.state == S.FAILED and session.error_code == "refund_pending"
+    assert "will be refunded by the vendor once it settles" in session.error
+    assert session.wallet.ledger.total("order") > 0
 
 
 async def test_a_tampered_receipt_fails_the_session_and_is_stored_unverified(agent, net, kestrel, ledger):

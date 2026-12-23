@@ -106,6 +106,7 @@ from .wallet import (
     InvalidQuote,
     MethodNotAccepted,
     PaymentFailed,
+    PaymentProcessorError,
     QueryBudget,
     QuoteExpired,
     UnverifiedQuote,
@@ -400,6 +401,32 @@ def _mask_refs(obj: Any) -> Any:
     return obj
 
 
+_PAYMENT_REF_RE = re.compile(r"\bpi_[0-9a-f]{24}\b")
+
+
+def _scrub(value: Any) -> Any:
+    """Mask full payment references in human text and event data (R2-17); hints pass unchanged."""
+    if isinstance(value, str):
+        return _PAYMENT_REF_RE.sub(lambda m: hint(m.group(0)) or "…", value) if "pi_" in value else value
+    if isinstance(value, dict):
+        return {k: _scrub(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub(v) for v in value]
+    return value
+
+
+def _cap(payload: Any, limit: int) -> Any:
+    """A wire payload, or a short preview when its JSON exceeds ``limit`` bytes (R2-15)."""
+    import json
+
+    if payload is None or limit <= 0:
+        return payload
+    text = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(text) <= limit:
+        return payload
+    return {"truncated": True, "bytes": len(text), "preview": text[:min(2048, limit)]}
+
+
 def _fmt(amount: Decimal | str) -> str:
     return money.format_amount(Decimal(str(amount)))
 
@@ -435,6 +462,21 @@ class _Decision:
     action: Literal["approve", "declined", "cancelled", "requote"]
     offer: "Offer | None" = None
     approval: Approval | None = None
+
+
+@dataclass
+class _PendingCheckout:
+    """A paid (or possibly paid) order whose checkout has not completed yet (R2-03, §4.13.19)."""
+
+    vendor_id: str
+    offer: "Offer"
+    approval: Approval
+    reservation_id: str | None
+    idempotency_key: str
+    callback_url: str | None
+    payment_reference: str | None = None
+    method: PaymentMethod = "card"
+    callbacks: dict[str, Any] = field(default_factory=lambda: {"status": "on"})
 
 
 @dataclass
@@ -519,6 +561,21 @@ class BuyerSession:
     _cancel: str | None = field(default=None, init=False, repr=False)
     _requotes: int = field(default=0, init=False, repr=False)
     _wire: dict[str, list[int]] = field(default_factory=dict, init=False, repr=False)
+    _pending: _PendingCheckout | None = field(default=None, init=False, repr=False)
+    _resuming: bool = field(default=False, init=False, repr=False)
+    resumed_at: str | None = None
+    """Set when ``BuyerAgent.resume_checkout`` completed a checkout after the session had failed."""
+
+    @property
+    def pending_checkout(self) -> dict[str, Any] | None:
+        """A payment whose checkout can still be finished with ``resume_checkout`` (no secrets)."""
+        p = self._pending
+        if p is None:
+            return None
+        return {"vendor_id": p.vendor_id, "quote_id": p.offer.quote_id, "offer_id": p.offer.offer_id,
+                "total": p.offer.total, "currency": p.offer.currency, "method": p.method,
+                "payment_reference_hint": hint(p.payment_reference), "payment_confirmed": p.payment_reference is not None,
+                "callbacks": p.callbacks}
 
     @property
     def terminal(self) -> bool:
@@ -567,6 +624,7 @@ class BuyerSession:
             "order_id": self.order.order_id if self.order else None,
             "order": self.order.public_dict() if self.order else None,
             "error": {"code": self.error_code, "message": self.error} if self.error else None,
+            "pending_checkout": self.pending_checkout, "resumed_at": self.resumed_at,
         })
 
 
@@ -599,7 +657,19 @@ class BuyerAgent:
         max_offers: int = 3,
         max_vendors: int = 20,
         max_requotes: int = 2,
+        max_sessions: int = 200,
+        checkout_retries: int = 2,
+        access_renew_margin_seconds: float = 120,
+        max_wire_bytes: int = 16_384,
     ) -> None:
+        """``max_sessions``: finished sessions kept in memory (the order book persists orders).
+        ``checkout_retries``: transport/``unavailable`` checkout failures retried with the same
+        idempotency key. ``access_renew_margin_seconds``: renew an access token that would expire
+        during a purchase. ``max_wire_bytes``: larger wire payloads are stored as a preview."""
+        self.max_sessions = max(1, max_sessions)
+        self.checkout_retries = max(0, checkout_retries)
+        self.access_renew_margin_seconds = access_renew_margin_seconds
+        self.max_wire_bytes = max_wire_bytes
         self.clock = clock or SystemClock()
         self.http = http
         self.payment_wallet = payment_wallet
@@ -705,6 +775,45 @@ class BuyerAgent:
         session._task = asyncio.create_task(self._run(session, self._reorder), name=f"buyer-{session.id}")
         return session
 
+    async def resume_checkout(self, session_id: str) -> BuyerSession:
+        """Finish a checkout that failed after the order payment (error code ``checkout_incomplete``).
+
+        Re-uses the stored payment reference and the **same** idempotency key, so it can never pay twice
+        or create a second order; if the payment outcome was unknown, ``pay_order`` replays the same
+        payment key first. On success the session becomes ``completed`` with its verified order (the
+        event stream already ended, so no new events are published: read the session or the order
+        book). On failure the session stays ``failed`` with an updated ``error``. Raises
+        ``SessionStateError`` when there is nothing to resume.
+        """
+        s = self.session(session_id)
+        p = s._pending
+        if p is None or s.state != S.FAILED or s._resuming:
+            raise SessionStateError(s, "resume the checkout of")
+        v = s._visits.get(p.vendor_id)
+        if v is None:
+            raise SessionStateError(s, "resume the checkout of")
+        s._resuming = True
+        try:
+            if p.payment_reference is None:
+                payment = await self._pay(s, v, p)
+                status = payment.status.value
+            else:
+                status = "succeeded"
+            s.state, s.error, s.error_code = S.PURCHASING, None, None
+            await self._complete_checkout(s, v, p, status, allow_requote=False)
+            s.resumed_at = self._now()
+        except _Failure as f:
+            s.state, s.error, s.error_code = S.FAILED, _scrub(f.message), f.code
+        except (WalletError, VendorSessionError, PaymentRequired) as exc:
+            s.state, s.error_code = S.FAILED, "checkout_incomplete"
+            s.error = _scrub(f"Resuming the checkout failed again ({exc}); the payment stays unclaimed until it "
+                             f"completes or the vendor refunds it after the quote expires.")
+        finally:
+            s._resuming = False
+            s.updated_at = self._now()
+            s._idle.set()
+        return s
+
     async def refresh_order(self, order_id: str) -> OrderRecord:
         """Poll the vendor's free ``order_status`` with the stored order token and save the result.
 
@@ -755,8 +864,16 @@ class BuyerAgent:
         return self.order_book.list()
 
     async def aclose(self) -> None:
-        """Stop running sessions (they end ``failed``)."""
-        tasks = [s._task for s in self._sessions.values() if s._task is not None and not s._task.done()]
+        """Stop running sessions (they end ``failed``). A session that is **purchasing** is allowed to
+        finish first, so a payment is never left without its checkout (R2-03)."""
+        running = [s for s in self._sessions.values() if s._task is not None and not s._task.done()]
+        purchasing = [s._task for s in running if s.state == S.PURCHASING and s._task is not None]
+        for task in purchasing:
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        tasks = [s._task for s in running if s._task is not None and not s._task.done()]
         for task in tasks:
             task.cancel()
         for task in tasks:
@@ -783,7 +900,16 @@ class BuyerAgent:
                          updated_at=now, method=req.method or self.default_method,
                          max_offers=req.max_offers or self.max_offers, mode=mode, reorder_of=reorder_of)
         self._sessions[sid] = s
+        self._evict()
         return s
+
+    def _evict(self) -> None:
+        """Forget the oldest finished sessions beyond ``max_sessions`` (R2-15). Running sessions and
+        sessions waiting for a resumable checkout are kept; orders live on in the order book."""
+        finished = [x for x in self._sessions.values() if x.terminal and x._pending is None]
+        excess = len(self._sessions) - self.max_sessions
+        for old in sorted(finished, key=lambda x: (x.updated_at, x.id))[:max(0, excess)]:
+            self._sessions.pop(old.id, None)
 
     def _set(self, s: BuyerSession, state: SessionState) -> None:
         if not s.terminal:
@@ -803,15 +929,15 @@ class BuyerAgent:
         data.setdefault("state", s.state.value)
         if vendor is not None and (seqs := s._wire.pop(vendor, None)):
             data["wire_seqs"] = seqs
-        return s.bus.publish(type_, actor=actor, summary=summary, data=data)
+        return s.bus.publish(type_, actor=actor, summary=_scrub(summary), data=_scrub(data))
 
     def _wire_callback(self, s: BuyerSession, vendor_id: str) -> Callable[[WireRecord], None]:
         def on_wire(record: WireRecord) -> None:
             if s.bus.closed:
                 return
             raw = record.to_dict()
-            raw["request"] = _mask_refs(raw.get("request"))
-            raw["response"] = _mask_refs(raw.get("response"))
+            raw["request"] = _cap(_mask_refs(raw.get("request")), self.max_wire_bytes)
+            raw["response"] = _cap(_mask_refs(raw.get("response")), self.max_wire_bytes)
             event = s.bus.publish_wire(raw, actor=vendor_id)
             s._wire.setdefault(vendor_id, []).append(event.seq)
 
@@ -870,8 +996,9 @@ class BuyerAgent:
                         pass
 
     def _fail(self, s: BuyerSession, f: _Failure) -> None:
-        s.error, s.error_code = f.message, f.code
-        self._end(s, S.FAILED, E.SESSION_FAILED, f.message, error={"code": f.code, "message": f.message},
+        message = _scrub(f.message)
+        s.error, s.error_code = message, f.code
+        self._end(s, S.FAILED, E.SESSION_FAILED, message, error={"code": f.code, "message": message},
                   state_at_failure=s.state.value, **f.data)
 
     def _order_changed(self, record: OrderRecord) -> None:
@@ -1344,9 +1471,10 @@ class BuyerAgent:
         vs, vid, name, q = v.session, v.vendor_id, v.name, offer.quote
         payment_terms = v.record.manifest.payment
         try:
-            # Renew an expired access token *before* reserving: quotes are bound to the token that
-            # created them (§4.13.12), so a renewed token means a fresh quote, never a failed checkout.
-            await vs.ensure_access(s.wallet)
+            # Renew a token that is expired or about to expire *before* reserving: quotes are bound to
+            # the token that created them (§4.13.12), so a renewed token means a fresh quote, never a
+            # failed checkout after paying (R2-03).
+            await vs.ensure_access(s.wallet, renew_margin_seconds=self.access_renew_margin_seconds)
             rsv: Reservation = await vs.reserve(q.quote_id)
         except VendorToolError as exc:
             if exc.code in ("quote_expired", "access_denied"):
@@ -1364,10 +1492,11 @@ class BuyerAgent:
         self._emit(s, E.RESERVATION_HELD, vid, f"{name} is holding stock for quote {q.quote_id} until "
                                                f"{rsv.expires_at}.", vendor=vid, vendor_id=vid,
                    reservation_id=rsv.reservation_id, quote_id=q.quote_id, expires_at=rsv.expires_at)
+        pending = _PendingCheckout(vendor_id=vid, offer=offer, approval=approval, reservation_id=rsv.reservation_id,
+                                   idempotency_key=f"checkout-{q.quote_id}", callback_url=self.callback_url,
+                                   method=s.method)
         try:
-            payment = await s.wallet.pay_order(offer.raw_quote, approval, method=s.method,
-                                               accepted_methods=payment_terms.methods,
-                                               pay_to_account=payment_terms.account_id)
+            payment = await self._pay(s, v, pending)
         except QuoteExpired:
             await self._requote(s, offer, "expired", f"Quote {q.quote_id} expired before payment; asking for a "
                                                      f"fresh quote.")
@@ -1382,42 +1511,98 @@ class BuyerAgent:
             raise _Failure("payment_failed", f"The {s.method} payment of {q.total} {q.currency} to {name} was "
                                              f"{exc.intent.status.value} ({exc.intent.failure_reason or 'no reason'});"
                                              f" nothing was charged.")
+        except PaymentProcessorError as exc:
+            if exc.transient:  # the processor may have charged: keep everything needed to finish later
+                s._pending = pending
+                raise _Failure("checkout_incomplete", (
+                    f"The payment processor did not confirm the {q.total} {q.currency} payment to {name} ({exc.code});"
+                    f" it may have gone through. Retry with resume_checkout: it re-uses the same payment (same "
+                    f"idempotency key) and never charges twice. A payment that no order claims is refunded by the "
+                    f"vendor after the quote expires."), resumable=True, quote_id=q.quote_id)
+            raise _Failure("payment_failed", f"Could not pay {name}: {exc}; nothing was charged.")
         except (WalletError, VendorSessionError, PaymentRequired) as exc:
             raise _Failure("payment_failed", f"Could not pay {name}: {exc}.")
+        return await self._complete_checkout(s, v, pending, payment.status.value)
+
+    async def _pay(self, s: BuyerSession, v: _Visit, pending: _PendingCheckout) -> PaymentIntent:
+        """Pay the approved quote (the wallet retries transient processor failures with the same key)."""
+        terms = v.record.manifest.payment
+        offer = pending.offer
+        payment = await s.wallet.pay_order(offer.raw_quote, pending.approval, method=pending.method,
+                                           accepted_methods=terms.methods, pay_to_account=terms.account_id)
+        pending.payment_reference = payment.id
         self._emit(s, E.PAYMENT_ORDER_PAID, ACTOR_PSP,
-                   f"Paid {q.total} {q.currency} by {payment.method} to {name} ({payment.status.value}).",
-                   vendor_id=vid, quote_id=q.quote_id, amount=q.total, currency=q.currency, method=payment.method,
-                   status=payment.status.value, payment_reference_hint=hint(payment.id))
+                   f"Paid {offer.total} {offer.currency} by {payment.method} to {v.name} ({payment.status.value}).",
+                   vendor_id=v.vendor_id, quote_id=offer.quote_id, amount=offer.total, currency=offer.currency,
+                   method=payment.method, status=payment.status.value, payment_reference_hint=hint(payment.id))
+        return payment
+
+    async def _complete_checkout(self, s: BuyerSession, v: _Visit, pending: _PendingCheckout,
+                                 payment_status: str = "succeeded", *, allow_requote: bool = True) -> bool:
+        """Check out a paid quote and record the order; on an incomplete checkout keep ``pending`` so
+        ``resume_checkout`` can finish it. Returns False when the shopper must approve a fresh quote."""
+        offer, vid, name = pending.offer, v.vendor_id, v.name
+        q = offer.quote
+        ref = pending.payment_reference
+        assert ref is not None
         try:
-            placed = await self._checkout(s, v, q, rsv, payment)
+            placed = await self._checkout(s, v, pending)
         except VendorToolError as exc:
             if exc.refunded:
-                s.wallet.mark_refunded(payment.id)
-                await self._requote(s, offer, "expired" if exc.code == "quote_expired" else "error",
-                                    f"{name} refused the order ({exc.code}) and refunded the {q.total} {q.currency} "
-                                    f"payment; asking for a fresh quote.", actor=vid, refunded=True,
-                                    payment_reference_hint=hint(payment.id), code=exc.code)
-                return False
-            raise _Failure("checkout_failed", f"{name} refused the order ({exc.code}: {exc.message}); payment "
-                                              f"{hint(payment.id)} was not refunded, contact the vendor.",
-                           payment_reference_hint=hint(payment.id))
+                outcome = await s.wallet.confirm_refund(ref)  # never believe an unsigned "refunded" (R2-08)
+                if outcome == "refunded":
+                    s._pending = None
+                    if not allow_requote:
+                        raise _Failure("refunded", f"{name} refused the order ({exc.code}); the payment processor "
+                                                   f"confirms payment {hint(ref)} was refunded. Start a new session "
+                                                   f"to buy again.", vendor_code=exc.code)
+                    await self._requote(s, offer, "expired" if exc.code == "quote_expired" else "error",
+                                        f"{name} refused the order ({exc.code}) and the payment processor confirms "
+                                        f"the {q.total} {q.currency} payment was refunded; asking for a fresh quote.",
+                                        actor=vid, refunded=True, refund_confirmed=True,
+                                        payment_reference_hint=hint(ref), code=exc.code)
+                    return False
+                s._pending = pending
+                raise _Failure("refund_unconfirmed", (
+                    f"{name} refused the order ({exc.code}) and says it refunded payment {hint(ref)}, but the "
+                    f"payment processor does not confirm the refund ({outcome}); nothing more will be paid. If the "
+                    f"order never completes, the vendor refunds payments that no order claims after the quote "
+                    f"expires."), payment_reference_hint=hint(ref), vendor_code=exc.code, resumable=True)
+            if exc.refund_pending:
+                raise _Failure("refund_pending", (
+                    f"{name} refused the order ({exc.code}); the {pending.method} payment {hint(ref)} of {q.total} "
+                    f"{q.currency} will be refunded by the vendor once it settles. Nothing more will be paid."),
+                    payment_reference_hint=hint(ref), vendor_code=exc.code)
+            s._pending = pending
+            raise self._incomplete(v, pending, f"{exc.code}: {exc.message}")
         except (VendorSessionError, WalletError, PaymentRequired) as exc:
-            raise _Failure("checkout_failed", f"Checkout at {name} failed ({exc}); payment {hint(payment.id)} needs "
-                                              f"follow-up with the vendor.", payment_reference_hint=hint(payment.id))
+            s._pending = pending
+            raise self._incomplete(v, pending, self._skip_reason(exc, name)[1])
+        s._pending = None
         order = placed.order
+        refused = placed.raw.get("callback") if isinstance(placed.raw.get("callback"), dict) else None
+        if refused and refused.get("status") not in (None, "accepted", "on"):  # rule 18: order kept, callbacks off
+            pending.callbacks = {"status": "off", "reason": str(refused.get("reason") or refused.get("status"))}
+        if pending.callback_url is None and self.callback_url is None:
+            pending.callbacks = {"status": "off", "reason": "no callback URL configured"}
         self._emit(s, E.ORDER_PLACED, vid, f"{name} placed order {order.order_id} ({order.status.value}) for "
                                            f"{order.total} {order.currency}.", vendor=vid, vendor_id=vid,
                    order_id=order.order_id, status=order.status.value, total=order.total, currency=order.currency,
-                   order_token_hint=hint(placed.order_token), status_sequence=order.status_sequence)
+                   order_token_hint=hint(placed.order_token), status_sequence=order.status_sequence,
+                   callbacks=pending.callbacks)
         verification = await self._check_receipt(vid, placed, quote_id=q.quote_id, total=q.total, currency=q.currency,
-                                                 payment_reference=payment.id)
-        s.order = self.order_book.save(order, raw=placed.raw, receipt_verification=verification, session_id=s.id)
+                                                 payment_reference=ref)
+        s.order = self.order_book.save(order, raw=placed.raw, receipt_verification=verification, session_id=s.id,
+                                       callbacks=pending.callbacks["status"])
         done = {"order_id": order.order_id, "vendor_id": vid, "total": order.total, "currency": order.currency,
-                "order_status": order.status.value}
+                "order_status": order.status.value, "callbacks": pending.callbacks}
+        poll = (" Status updates arrive by polling (refresh_order) because the vendor refused the callback URL."
+                if pending.callbacks["status"] == "off" and pending.callbacks.get("reason") != "no callback URL configured"
+                else "")
         if verification is None:  # pending_payment: the receipt comes once the payment settles
             self._end(s, S.COMPLETED, E.SESSION_COMPLETED,
-                      f"Order {order.order_id} is placed and stays {order.status.value} until the {payment.method} "
-                      f"payment settles; the signed receipt follows.", **done)
+                      f"Order {order.order_id} is placed and stays {order.status.value} until the {pending.method} "
+                      f"payment settles; the signed receipt follows.{poll}", **done)
             return True
         receipt_id = placed.receipt_raw.get("receipt_id") if placed.receipt_raw else None
         self._emit(s, E.RECEIPT_VERIFIED, ACTOR_BUYER,
@@ -1432,21 +1617,47 @@ class BuyerAgent:
                                               f"{name}.", order_id=order.order_id)
         self._end(s, S.COMPLETED, E.SESSION_COMPLETED,
                   f"Order {order.order_id} from {name} is {order.status.value} with a verified receipt: "
-                  f"{order.total} {order.currency}.", **done)
+                  f"{order.total} {order.currency}.{poll}", **done)
         return True
 
-    async def _checkout(self, s: BuyerSession, v: _Visit, q: Quote, rsv: Reservation, payment: PaymentIntent
-                        ) -> PlacedOrder:
-        """Check out right after paying; retried once if the vendor did not answer (the idempotency key is
-        derived from the quote, so a retry can never create a second order)."""
-        for attempt in (1, 2):
+    def _incomplete(self, v: _Visit, pending: _PendingCheckout, why: str) -> _Failure:
+        offer = pending.offer
+        return _Failure("checkout_incomplete", (
+            f"Payment {hint(pending.payment_reference)} of {offer.total} {offer.currency} to {v.name} went through, "
+            f"but the checkout could not be completed ({why}). Retry it with resume_checkout (same idempotency key, "
+            f"never a second order). If it never completes, {v.name} refunds payments that no order claims after "
+            f"the quote expires."), payment_reference_hint=hint(pending.payment_reference), resumable=True,
+            quote_id=offer.quote_id)
+
+    async def _checkout(self, s: BuyerSession, v: _Visit, pending: _PendingCheckout) -> PlacedOrder:
+        """Check out right after paying. Transport failures and ``unavailable`` answers are retried with
+        the **same** idempotency key (never a second order, §4.13.19). A refusal of the callback URL is
+        retried once without it, under a new key derived from the quote (R2-01): the payment was not
+        claimed, and the order is then followed by polling."""
+        q = pending.offer.quote
+        retries = self.checkout_retries
+        callback_retry = pending.callback_url is not None
+        while True:
             try:
-                return await v.session.checkout(q.quote_id, payment_reference=payment.id, shipping=s.request.shipping,
-                                                reservation_id=rsv.reservation_id, callback_url=self.callback_url)
+                return await v.session.checkout(q.quote_id, payment_reference=pending.payment_reference or "",
+                                                shipping=s.request.shipping, reservation_id=pending.reservation_id,
+                                                idempotency_key=pending.idempotency_key,
+                                                callback_url=pending.callback_url)
             except VendorUnavailable:
-                if attempt == 2:
+                if retries <= 0:
                     raise
-        raise AssertionError("unreachable")  # pragma: no cover
+                retries -= 1
+            except VendorToolError as exc:
+                if exc.code == "unavailable" and retries > 0:
+                    retries -= 1
+                    continue
+                if exc.code == "invalid_request" and exc.mentions_callback_url and callback_retry:
+                    callback_retry = False
+                    pending.callback_url = None
+                    pending.idempotency_key = f"checkout-{q.quote_id}-nocb"
+                    pending.callbacks = {"status": "off", "reason": f"vendor refused the callback URL ({exc.message})"}
+                    continue  # reported on order.placed / session.completed (data.callbacks)
+                raise
 
     async def _check_receipt(self, vendor_id: str, placed: PlacedOrder, *, quote_id: str, total: str, currency: str,
                              payment_reference: str) -> VerificationResult | None:

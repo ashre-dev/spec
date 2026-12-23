@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Literal, Mapping, TypeVar
 
@@ -35,7 +36,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..mcp.client import McpClient, McpProtocolError, McpTransportError, PaymentRequired, ToolError, WireRecord
 from ..protocol import tools as t
-from ..protocol.clock import Clock, SystemClock, is_past
+from ..protocol.clock import Clock, SystemClock, is_past, parse_iso
 from ..protocol.models import (
     AccessGrant,
     CatalogInfo,
@@ -97,8 +98,20 @@ class VendorToolError(VendorSessionError):
 
     @property
     def refunded(self) -> bool:
-        """True when the vendor refunded the payment it rejected (PLAN §4.13.4)."""
+        """True when the vendor *says* it refunded the payment it rejected (PLAN §4.13.4).
+
+        An unsigned claim: confirm it with the payment processor before relying on it (R2-08)."""
         return self.details.get("refunded") is True
+
+    @property
+    def refund_pending(self) -> bool:
+        """True when the vendor will refund once the payment settles (bank transfers, §4.13.13)."""
+        return self.details.get("refund_pending") is True or self.details.get("refund_on_settle") is True
+
+    @property
+    def mentions_callback_url(self) -> bool:
+        """True when the refusal is about the ``callback_url`` (R2-01)."""
+        return "callback_url" in self.details or "callback_url" in self.message
 
 
 class QuoteRejected(VendorToolError):
@@ -252,6 +265,10 @@ class VendorSession:
             if tool == t.CREATE_QUOTE and exc.code == "quote_rejected":
                 raise QuoteRejected(self.vendor_id, exc.message, exc.details) from exc
             raise VendorToolError(self.vendor_id, tool, exc.code, exc.message, exc.details) from exc
+        except PaymentRequired:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:  # malformed reply (R2-04)
+            raise VendorProtocolError(self.vendor_id, f"{tool}: malformed reply ({type(exc).__name__}: {exc})") from exc
 
     def _validate(self, tool: str, payload: Any, model: type[M]) -> M:
         try:
@@ -286,6 +303,8 @@ class VendorSession:
             raise VendorUnavailable(self.vendor_id, str(exc)) from exc
         except McpProtocolError as exc:
             raise VendorProtocolError(self.vendor_id, f"initialize failed: {exc.message}") from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:  # malformed reply (R2-04)
+            raise VendorProtocolError(self.vendor_id, f"initialize: malformed reply ({type(exc).__name__})") from exc
         info = self._validate(t.CATALOG_INFO, await self._raw_call(t.CATALOG_INFO), CatalogInfo)
         if info.vendor_id != self.vendor_id:
             raise VendorProtocolError(self.vendor_id, f"endpoint identifies as {info.vendor_id!r}")
@@ -298,8 +317,11 @@ class VendorSession:
             return self.info.currency
         return self.manifest.currency if self.manifest is not None else None
 
-    def has_valid_access(self) -> bool:
-        return self.grant is not None and not is_past(self.grant.expires_at, self.clock)
+    def has_valid_access(self, margin_seconds: float = 0) -> bool:
+        """A token that stays valid for at least ``margin_seconds`` more."""
+        if self.grant is None:
+            return False
+        return parse_iso(self.grant.expires_at) - timedelta(seconds=margin_seconds) > self.clock.now()
 
     def challenge_mismatch(self, challenge: PaymentChallenge) -> str | None:
         """Why ``challenge`` must not be paid (PLAN §4.13.9), or None if it matches the manifest."""
@@ -340,28 +362,40 @@ class VendorSession:
         await self._notify(outcome)
         return outcome
 
-    async def ensure_access(self, wallet: BuyerWallet, *, challenge: PaymentChallenge | None = None) -> AccessOutcome:
+    async def ensure_access(self, wallet: BuyerWallet, *, challenge: PaymentChallenge | None = None,
+                            renew_margin_seconds: float = 0) -> AccessOutcome:
         """Make sure gated tools work, paying from ``wallet`` if the vendor asks (HTTP 402).
 
         Pass the ``challenge`` from a ``PaymentRequired`` you caught to pay it directly; otherwise
         a valid token is reused, or a cheap gated probe (``list_products`` with ``limit=1``)
         discovers whether payment is needed. The wallet is remembered for later re-acquisition.
+        ``renew_margin_seconds`` renews a token that expires sooner than that (a new access fee), so
+        a multi-step purchase never meets an expiry halfway (R2-03).
         Raises ``ChallengeMismatch``, ``BudgetExceeded``/``PaymentFailed`` (nothing redeemed) or
         ``AccessError`` (paid, not redeemed).
         """
         self.wallet = wallet
-        if challenge is None:
-            if self.has_valid_access():
-                return AccessOutcome("already_granted", self.vendor_id, grant=self.grant)
-            try:
-                await self._raw_call(t.LIST_PRODUCTS, {"limit": 1})
-            except PaymentRequired as pr:
-                challenge = pr.challenge
-            else:
-                outcome = AccessOutcome("not_required", self.vendor_id)
-                self.access_history.append(outcome)
-                return outcome
-        return await self._acquire(wallet, challenge, reacquired=self.grant is not None)
+        previous = self.client.access_token
+        try:
+            if challenge is None:
+                if self.has_valid_access(renew_margin_seconds):
+                    return AccessOutcome("already_granted", self.vendor_id, grant=self.grant)
+                if self.grant is not None:
+                    self.client.access_token = None  # about to expire: present no token, so the vendor answers 402
+                try:
+                    await self._raw_call(t.LIST_PRODUCTS, {"limit": 1})
+                except PaymentRequired as pr:
+                    challenge = pr.challenge
+                else:
+                    self.client.access_token = previous
+                    outcome = AccessOutcome("not_required", self.vendor_id)
+                    self.access_history.append(outcome)
+                    return outcome
+            return await self._acquire(wallet, challenge, reacquired=self.grant is not None)
+        except BaseException:
+            if self.client.access_token is None:
+                self.client.access_token = previous  # a failed renewal keeps the still-valid token
+            raise
 
     # ----------------------------------------------------------------- catalog tools
 
