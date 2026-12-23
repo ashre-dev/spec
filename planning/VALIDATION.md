@@ -15,7 +15,7 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 | M4.1 Security (R1) | `v0.2-m4.1-security-r1` | 535e8c2 | 1130 / ~120 | R1 fixed | 3 blockers + 12 majors closed; reviewer probes became regression tests |
 | M5 Buyer | `v0.2-m5-buyer` | 535e8c2 | 1130 / 268 | R1 fixed | BuyerAgent; 23 e2e tests on the real network |
 | M6 Console | | | | | |
-| M7 Lifecycle | `v0.2-m7-lifecycle` | 6ec7ba4 | 1145 / ~60 | R2 pending | S6 continuity; conformance kit 0 failures on both vendors |
+| M7 Lifecycle | `v0.2-m7-lifecycle` | 3057307 | 1145 / ~60 | R2 pending | S6 continuity; conformance kit 0 failures on both vendors |
 | M8 Hardening | | | | | |
 | M9 Validated | | | | | |
 
@@ -39,3 +39,7 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 - 2026-12-22 — Wave 1 worktrees were created from `main` instead of the integration branch; all
   agents were told to fast-forward to `24508ae` before building. Wave 2+ briefs start with an
   explicit `git merge --ff-only <integration HEAD>` step.
+- 2026-12-23 — `v0.2-m7-lifecycle` was first created on a commit with one failing conformance test,
+  because the tagging command piped pytest through `tail` and lost its exit code. Fixed the test and
+  moved the tag to the green commit `3057307`. Tags are now created only after a gate script checks
+  pytest's real exit code.
