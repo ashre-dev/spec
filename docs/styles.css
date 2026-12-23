@@ -348,6 +348,19 @@ section[id], div[id] { scroll-margin-top: 84px; }
 @media (max-width: 760px) { .board-caps { grid-template-columns: minmax(0, 1fr); } }
 
 /* ══════════ CONTACT PAGE ══════════ */
+.mark-about { background: var(--bg-deep); border-top: 1px solid var(--line); padding: clamp(70px, 9vw, 110px) 0; }
+.mark-grid { display: grid; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); gap: clamp(32px, 6vw, 80px); align-items: center; }
+.mark-big { width: min(100%, 300px); height: auto; justify-self: center; }
+.mark-big .ash { stroke: var(--ash); }
+.mark-big .bindu { fill: var(--accent); }
+.mark-title { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1; letter-spacing: -0.045em; font-weight: 800; margin-bottom: 18px; }
+.mark-about p { color: var(--fg-mid); max-width: 60ch; }
+.mark-about p b, .mark-points b { color: var(--fg); }
+.mark-points { list-style: none; display: grid; gap: 14px; margin-top: 24px; max-width: 62ch; }
+.mark-points li { color: var(--fg-mid); padding-left: 22px; position: relative; }
+.mark-points li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+@media (max-width: 760px) { .mark-grid { grid-template-columns: minmax(0, 1fr); } .mark-big { width: 160px; justify-self: start; } }
+
 .page-hero { padding: 150px 0 60px; }
 .page-hero .hero-title { font-size: clamp(3rem, 8vw, 6.4rem); }
 .contact-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(32px, 5vw, 70px); padding-bottom: 110px; }
