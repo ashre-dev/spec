@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from ashre.conformance import run_conformance
+from ashre.protocol.crypto import KeyPair
 from ashre.stack import PSP_URL, VENDOR_ADMIN_KEY, InProcessStack, vendor_origin
 from ashre.vendor.config import VendorConfig
 
@@ -19,8 +20,9 @@ VOLTLINE = "voltline-components"
 
 
 def production_config(vendor_id: str) -> VendorConfig:
+    """Production-like: private callbacks refused, and a real (random) signing key, not the dev key."""
     return VendorConfig.from_seed(vendor_id, vendor_origin(vendor_id), admin_key=VENDOR_ADMIN_KEY, psp_url=PSP_URL,
-                                  allow_private_callbacks=False)
+                                  allow_private_callbacks=False, signing_seed_b64=KeyPair.generate(vendor_id).seed_b64)
 
 
 @pytest.fixture
