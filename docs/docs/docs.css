@@ -71,8 +71,8 @@ svg { display: block; }
 .brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); font-weight: 800; letter-spacing: -0.02em; font-size: 1.05rem; }
 .brand b { color: var(--accent); }
 .brand-mark { width: 24px; height: 24px; }
-.brand-mark .ash { fill: var(--ash); }
-.brand-mark .bindu { fill: var(--accent); stroke: var(--page); stroke-width: 1.6; }
+.brand-mark .ash { fill: none; stroke: var(--ash); }
+.brand-mark .bindu { fill: var(--accent); }
 .brand-docs { font-weight: 500; color: var(--text-mid); padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--rule-strong); }
 .version-chip { font: 500 0.72rem var(--mono); color: var(--brand-mid); background: var(--page-tint); border-radius: 999px; padding: 2px 8px; }
 .top-links { margin-left: auto; display: flex; gap: 22px; }

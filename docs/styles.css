@@ -1,6 +1,7 @@
 /* ASHRE — site stylesheet.
    The palette is the name: ASH, Lord Shiva's sacred ash (ash-dark canvas, bone text, ash greys and a
-   pale-ash band) and SHRE, Parvati Devi's red (the period, the pill, the bindu in the mark).
+   pale-ash band) and SHRE, Parvati Devi's red (the period, the pill, the bindu). The mark is an ash A,
+   the trikona, whose crossbar is the red bindu.
    Green appears only as a small status signal (verified, in sync), as on the original site. */
 
 :root {
@@ -135,8 +136,8 @@ section[id], div[id] { scroll-margin-top: 84px; }
 .brand b { color: var(--accent); font-weight: 800; }
 .brand-mark { width: 26px; height: 26px; }
 .brand-foot { gap: 0; }
-.brand-mark .ash { fill: var(--ash); }
-.brand-mark .bindu { fill: var(--accent); stroke: var(--bg); stroke-width: 1.6; }
+.brand-mark .ash { fill: none; stroke: var(--ash); }
+.brand-mark .bindu { fill: var(--accent); }
 .main-nav { display: flex; gap: 28px; margin-left: auto; }
 .main-nav a { text-decoration: none; font-size: 0.93rem; font-weight: 500; color: var(--fg-mid); transition: color 0.2s; }
 .main-nav a:hover { color: var(--fg); }
