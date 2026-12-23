@@ -20,6 +20,7 @@ dependencies = [
 ashre-vendor = "src.vendor_server:main"
 ashre-agent = "src.agent:main"
 ashre-registry = "src.registry:main"
+ashre = "ashre.cli:main"
 
 [build-system]
 requires = ["hatchling"]

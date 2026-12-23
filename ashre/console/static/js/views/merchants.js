@@ -223,7 +223,7 @@ class MerchantScreen {
       tile("discontinued", "Discontinued", String(by.discontinued ?? c.discontinued_count ?? "—")),
       tile("orders", "Orders", String(orders.count ?? orders.total ?? "—")),
       tile("revenue", "Revenue", money(revenue.total ?? revenue.amount, revenue.currency || this.cur)));
-    const cats = c.categories || [];
+    const cats = c.categories || s.categories || [];
     if (this.categorySelect && this.categorySelect.options.length <= 1 && cats.length) {
       for (const cat of cats) this.categorySelect.append(h("option", { value: cat.name, text: `${cat.name} (${cat.count})` }));
       this.categorySelect.value = this.filters.category;

@@ -142,7 +142,7 @@ async def test_edit_price_and_stock_then_deprecate_with_successor_and_see_it_in_
     resp = await api.post(f"{VOLT}/products/VLT-PB-20000-PD45/reactivate", json={})
     assert resp.status_code == 409 and resp.json()["error"]["code"] == "conflict"
     stats = (await api.get(f"{VOLT}/stats")).json()
-    assert stats["catalog"]["by_status"]["discontinued"] >= 1
+    assert stats["catalog"]["discontinued_count"] >= 1 and stats["revenue"]["currency"] == "EUR"
 
 
 async def test_vendor_errors_pass_through_unchanged(api):
