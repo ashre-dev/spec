@@ -58,6 +58,17 @@ def _money(value: float) -> str:
 
 
 @dataclass
+class FakeRequest:
+    text: str
+    ships_to: str
+    query_budget: Any
+    shipping: Any = None
+    method: str = "card"
+    max_offers: int = 3
+    reorder_of: str | None = None
+
+
+@dataclass
 class FakeOffer:
     """Shaped like the real agent's ``Offer``: attributes, a validated-ish quote and the raw signed dict."""
 
@@ -195,15 +206,14 @@ class FakeBuyerAgent:
         return s
 
     async def reorder(self, order_id: str, *, query_budget: Any, method: str | None = None) -> FakeSession:
-        self.calls.append(("reorder", (order_id, query_budget)))
+        self.calls.append(("reorder", (order_id, str(getattr(query_budget, "limit", query_budget)))))
         record = self.order_book.get(order_id) if self.order_book is not None else None
         if record is None:
             raise KeyError(order_id)
-        from ashre.console.agent_host import ShoppingRequestFallback
-
         line = record.order.lines[0]
-        request = ShoppingRequestFallback(text=f"reorder {line.name}", ships_to=record.order.shipping_address.country,
-                                          query_budget=str(query_budget), reorder_of=order_id)
+        limit = getattr(query_budget, "limit", query_budget)
+        request = FakeRequest(text=f"reorder {line.name}", ships_to=record.order.shipping_address.country,
+                              query_budget=str(limit), reorder_of=order_id)
         return self._open(request, mode="reorder", reorder_of=order_id, vendor_only=record.vendor_id)
 
     async def refresh_order(self, order_id: str) -> Any:

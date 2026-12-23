@@ -23,6 +23,8 @@ REFERENCE_KEYS = frozenset({"payment_reference"})
 _ACCESS_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_\-])at_[A-Za-z0-9_\-]{40,}")
 """A full access token (``at_`` + 43 urlsafe chars) standing on its own inside a string."""
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-.~+/=]{8,}")
+_PAYMENT_REF_RE = re.compile(r"(?<![A-Za-z0-9_\-])pi_[0-9A-Za-z]{12,}")
+"""A payment intent id inside free text (e.g. JSON in an MCP ``text`` content block)."""
 
 
 def hint(value: str) -> str:
@@ -72,7 +74,10 @@ def _scrub(obj: Any, mask_references: bool, secrets: list[str]) -> Any:
     if isinstance(obj, (list, tuple)):
         return [_scrub(v, mask_references, secrets) for v in obj]
     if isinstance(obj, str):
-        return scrub_text(obj, secrets)
+        out = scrub_text(obj, secrets)
+        if mask_references and "pi_" in out:
+            out = _PAYMENT_REF_RE.sub(lambda m: mask_reference(m.group(0)), out)
+        return out
     return obj
 
 

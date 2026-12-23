@@ -424,7 +424,7 @@ def session_view(session: Any, *, events_url_prefix: str = "/api/sessions") -> d
 
     first_ts = pick(events[0], "ts") if events else None
     last_ts = pick(events[-1], "ts") if events else None
-    return {
+    view = {
         "session_id": session_id,
         "state": state,
         "mode": mode,
@@ -444,6 +444,55 @@ def session_view(session: Any, *, events_url_prefix: str = "/api/sessions") -> d
         "substitutions": substitutions,
         "events_url": f"{events_url_prefix}/{session_id}/events",
     }
+    snap = _snapshot(session)
+    if snap is not None:
+        _merge_snapshot(view, snap, terminal_seen=any(_etype(e) in TERMINAL_TYPES for e in events))
+    return view
+
+
+def _snapshot(session: Any) -> dict[str, Any] | None:
+    """``BuyerSession.snapshot()`` (JSON-safe, no tokens) when the agent provides the §12.3 shape."""
+    fn = getattr(session, "snapshot", None)
+    if not callable(fn):
+        return None
+    try:
+        snap = plain(fn())
+    except Exception:  # noqa: BLE001 — a broken snapshot must not break the console
+        return None
+    return snap if isinstance(snap, dict) and "session_id" in snap else None
+
+
+def _merge_snapshot(view: dict[str, Any], snap: dict[str, Any], *, terminal_seen: bool) -> None:
+    """Prefer the agent's own snapshot for every field it provides; the event-derived values fill gaps."""
+    state = snap.get("state")
+    if isinstance(state, str) and state in STATE_ORDER and not terminal_seen:
+        view["state"] = state
+    for key in ("intent", "ships_to", "mode", "reorder_of", "created_at", "updated_at", "order_id"):
+        if snap.get(key) is not None:
+            view[key] = snap[key]
+    if isinstance(snap.get("last_seq"), int):
+        view["last_seq"] = max(view["last_seq"], snap["last_seq"])
+    budget = snap.get("query_budget")
+    if isinstance(budget, dict) and budget.get("limit") is not None:
+        view["query_budget"] = {"limit": str(budget["limit"]), "currency": budget.get("currency", "EUR")}
+    spent = snap.get("spent")
+    if isinstance(spent, dict) and spent.get("access") is not None:
+        view["spent"] = {"access": str(spent["access"]), "currency": spent.get("currency", view["query_budget"]["currency"])}
+    if isinstance(snap.get("vendors"), list) and snap["vendors"]:
+        view["vendors"] = [{k: v.get(k) for k in ("vendor_id", "name", "verified", "status", "access_paid", "results",
+                                                   "skip_reason")} for v in snap["vendors"] if isinstance(v, dict)]
+    if isinstance(snap.get("offers"), list) and (snap["offers"] or view["state"] != "awaiting_approval"):
+        rec = snap.get("recommended_offer_id")
+        offers = [normalize_offer(o, recommended_offer_id=rec, rank=i + 1) for i, o in enumerate(snap["offers"])]
+        offers.sort(key=lambda o: (o["rank"] if isinstance(o["rank"], int) else 999))
+        view["offers"] = offers
+    if isinstance(snap.get("decision"), dict):
+        view["decision"] = {**snap["decision"], **(view["decision"] or {})}
+    if isinstance(snap.get("error"), dict) and snap["error"].get("message"):
+        view["error"] = {"code": snap["error"].get("code") or "error", "message": snap["error"]["message"]}
+    plan = snap.get("plan")
+    if isinstance(plan, list) and plan:
+        view["substitutions"] = [normalize_substitution(s) for s in plan]
 
 
 # --------------------------------------------------------------------------- orders

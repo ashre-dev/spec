@@ -96,6 +96,7 @@ def create_console_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        await host.aclose()
         order_book.close()  # runs under a real server; in-process tests close app.state.order_book themselves
         if owns_http:
             await http.aclose()
@@ -255,9 +256,20 @@ def create_console_app(
     async def get_session(session_id: str) -> JSONResponse:
         return respond(await session_json(host.require(session_id)), mask_references=True)
 
-    def sse_frame(event: AgentEvent | dict[str, Any]) -> str:
+    def session_secrets(session: Any) -> set[str]:
+        """Admin keys plus the order tokens of this session's orders (never shown, even inside text)."""
+        extra = set(secrets)
+        for ev in session.bus.history:
+            order_id = (ev.data or {}).get("order_id") if str(getattr(ev.type, "value", ev.type)) == "order.placed" else None
+            if isinstance(order_id, str):
+                token = order_book.order_token(order_id)
+                if token:
+                    extra.add(token)
+        return extra
+
+    def sse_frame(event: AgentEvent | dict[str, Any], extra_secrets: set[str] | None = None) -> str:
         data = event.model_dump(mode="json") if isinstance(event, AgentEvent) else dict(event)
-        data = scrub(data, mask_references=True, secrets=secrets)
+        data = scrub(data, mask_references=True, secrets=extra_secrets if extra_secrets is not None else secrets)
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         return f"id: {data['seq']}\nevent: {data['type']}\ndata: {payload}\n\n"
 
@@ -282,7 +294,7 @@ def create_console_app(
                 except StopAsyncIteration:
                     break
                 last_seq = max(last_seq, int(event.seq))
-                yield sse_frame(event)
+                yield sse_frame(event, session_secrets(session))
                 if str(getattr(event.type, "value", event.type)) in TERMINAL_TYPES:
                     ended = True
                     break
@@ -341,15 +353,18 @@ def create_console_app(
                 isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in choices.items()):
             raise _invalid({"choices": "must map SKUs to an alternative SKU or null"})
         session = host.require(session_id)
-        allowed = {}
-        for sub in session_view(session)["substitutions"]:
-            if sub["kind"] == "alternatives":
-                allowed[sub["sku"]] = {a["sku"] for a in sub["alternatives"]}
+        view = session_view(session)
+        if view["mode"] != "reorder":
+            raise HostError("conflict", "this session is not a reorder", {"state": view["state"]}, status=409)
+        allowed = {sub["sku"]: {a["sku"] for a in sub["alternatives"]}
+                   for sub in view["substitutions"] if sub["kind"] == "alternatives"}
         for sku, choice in choices.items():
-            if allowed and sku in allowed and choice is not None and choice not in allowed[sku]:
+            if sku in allowed and choice is not None and choice not in allowed[sku]:
                 raise _invalid({f"choices.{sku}": "is not one of the offered alternatives"})
-        session = await host.submit_reorder_choices(session_id, choices)
-        return respond(await session_json(session), mask_references=True)
+        # The agent has no separate choice step: every alternative is its own signed offer in
+        # approval.required, so the shopper "chooses" by approving that offer. Return the plan.
+        return respond({"session": view, "substitutions": view["substitutions"], "needs_choice": False},
+                       mask_references=True)
 
     # ------------------------------------------------------------------ orders
 
@@ -395,10 +410,8 @@ def create_console_app(
         session = await host.reorder(order_id, query_budget=budget)
         await host.wait_for(session, frozenset({"awaiting_approval"}), config.reorder_plan_timeout)
         view = await session_json(session)
-        supports_choices = any(callable(getattr(host.agent, n, None))
-                               for n in ("reorder_choices", "choose_substitutions", "choose"))
-        needs_choice = supports_choices and any(s["kind"] == "alternatives" for s in view["substitutions"])
-        return respond({"session": view, "substitutions": view["substitutions"], "needs_choice": needs_choice}, 201,
+        # Alternatives are separate signed offers (approve the one you want), so no choice step.
+        return respond({"session": view, "substitutions": view["substitutions"], "needs_choice": False}, 201,
                        mask_references=True, headers={"Location": f"/api/sessions/{view['session_id']}"})
 
     # ------------------------------------------------------------------ registry

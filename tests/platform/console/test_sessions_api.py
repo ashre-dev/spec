@@ -251,7 +251,7 @@ async def test_failed_session_reports_the_error(stack):
     app.state.order_book.close()
 
 
-async def test_reorder_choices_conflict_when_agent_has_no_choice_step(api, agent):
+async def test_reorder_choices_is_409_for_a_shopping_session_and_validates_its_body(api, agent):
     _, sid = await start(api, agent)
     resp = await api.post(f"/api/sessions/{sid}/reorder-choices", json={"choices": {"A": None}})
     assert resp.status_code == 409 and resp.json()["error"]["code"] == "conflict"
