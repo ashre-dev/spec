@@ -77,6 +77,8 @@ class InProcessStack:
     psp_app: Any
     registry_app: Any
     vendors: dict[str, VendorHandle] = field(default_factory=dict)
+    psp_secrets: dict[str, str] = field(default_factory=dict, repr=False)
+    """Vendor id → PSP account secret (bearer for the vendor's gateway). Test harness only."""
     psp_url: str = PSP_URL
     registry_url: str = REGISTRY_URL
     registry_id: str = REGISTRY_ID
@@ -110,7 +112,10 @@ class InProcessStack:
 
         psp_app = create_psp_app(db("psp"), clock=clock, admin_key=PSP_ADMIN_KEY)
         transport.mount(PSP_URL, psp_app)
-        registry_app = create_registry_app(db("registry"), clock=clock, http_client=http, registry_id=REGISTRY_ID)
+        # Dev harness: vendors live on *.test hosts and use derivable dev keys, so the registry is told
+        # to allow private URLs and dev keys (both refused by default, PLAN §4.13.15-16).
+        registry_app = create_registry_app(db("registry"), clock=clock, http_client=http, registry_id=REGISTRY_ID,
+                                           allow_private_urls=True, allow_dev_keys=True)
         transport.mount(REGISTRY_URL, registry_app)
 
         stack = cls(clock=clock, transport=transport, http=http, psp_app=psp_app, registry_app=registry_app)
@@ -124,9 +129,13 @@ class InProcessStack:
                     str(item), vendor_origin(str(item)), admin_key=VENDOR_ADMIN_KEY, db_path=db(str(item)),
                     psp_url=PSP_URL, allow_private_callbacks=True,
                 )
-            await psp_admin.ensure_account(config.payment.account_id, config.name)
-            gateway = PspGateway(PSP_URL, config.payment.account_id, http)
-            app = create_vendor_app(config, clock=clock, http_client=http, gateway=gateway)
+            account = await psp_admin.ensure_account(config.payment.account_id, config.name)
+            secret = account["secret_key"]
+            stack.psp_secrets[config.vendor_id] = secret
+            gateway = PspGateway(PSP_URL, config.payment.account_id, http, secret)
+            # The stack is a dev/test harness: it injects the derivable development key explicitly
+            # (vendors refuse to *default* to it outside dev mode, PLAN §4.13.15).
+            app = create_vendor_app(config, clock=clock, http_client=http, gateway=gateway, keypair=config.keypair())
             transport.mount(config.base_url, app)
             stack.vendors[config.vendor_id] = VendorHandle(config.vendor_id, config.base_url, app, config, config.admin_key)
 

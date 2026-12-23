@@ -7,7 +7,7 @@ timeline and wire inspector (one SSE stream per session)::
     bus = EventBus("ses_...", clock=clock)
     bus.publish(AgentEventType.SESSION_STARTED, actor=ACTOR_SHOPPER, summary="Shopper asked for a jacket.")
     async for event in bus.subscribe():      # replays history, then streams live
-        ...                                   # ends after session.completed / session.failed / close()
+        ...                                   # ends after session.completed / .failed / .cancelled / close()
 
 The event type list is shared with the console UX spec; it is exact on purpose.
 """
@@ -50,13 +50,17 @@ class AgentEventType(StrEnum):
     RECEIPT_VERIFIED = "receipt.verified"
     SESSION_COMPLETED = "session.completed"
     SESSION_FAILED = "session.failed"
+    SESSION_CANCELLED = "session.cancelled"
     WIRE = "wire"
 
 
 TERMINAL_EVENT_TYPES: frozenset[AgentEventType] = frozenset(
-    {AgentEventType.SESSION_COMPLETED, AgentEventType.SESSION_FAILED}
+    {AgentEventType.SESSION_COMPLETED, AgentEventType.SESSION_FAILED, AgentEventType.SESSION_CANCELLED}
 )
-"""Publishing one of these ends the stream for every subscriber."""
+"""Publishing one of these ends the stream for every subscriber.
+
+``session.cancelled`` ends a session the shopper declined or cancelled (state ``cancelled``);
+nothing is paid for a purchase after it."""
 
 
 class SessionState(StrEnum):

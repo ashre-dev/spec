@@ -2,10 +2,14 @@
 
 Schema (PLAN §8)::
 
-    accounts(account_id PK, display_name)
+    accounts(account_id PK, display_name, secret_key UNIQUE)
     payment_intents(id PK, amount_minor, currency, destination, method, payer_id, metadata_json,
                     status, idempotency_key, created_at, updated_at, failure_reason,
                     UNIQUE(payer_id, idempotency_key))
+
+Each account has a secret key (``sk_`` + 32 random bytes, urlsafe) issued at creation (PLAN §4.13.11,
+R1-01). The simulator stores it in clear so the admin can be handed the same key again; a real PSP
+would show it once and store a hash.
 
 Idempotency keys are scoped per payer (as Stripe scopes them per account, R0-24): two payers can use
 the same key independently, and one payer can never retrieve another's intent by guessing a key.
@@ -15,7 +19,9 @@ State machine (same rules as ``ashre.payments.fake.InMemoryPaymentLedger``)::
     requires_confirmation --confirm--> succeeded        (card, upi)
                           --confirm--> processing       (bank_transfer)
                           --confirm--> failed           (payer_id ending "-decline")
+                          --fail-----> failed           (admin control)
     processing            --settle---> succeeded
+                          --fail-----> failed           (admin control, e.g. bank transfer returned)
     succeeded             --refund---> refunded
 
 Any other transition raises ``AshreError(CONFLICT)``. One connection guarded by an ``RLock``;
@@ -24,8 +30,10 @@ every mutation runs inside ``BEGIN IMMEDIATE`` so concurrent requests serialise 
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -41,7 +49,8 @@ S = PaymentIntentStatus
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     account_id   TEXT PRIMARY KEY,
-    display_name TEXT NOT NULL
+    display_name TEXT NOT NULL,
+    secret_key   TEXT UNIQUE
 );
 CREATE TABLE IF NOT EXISTS payment_intents (
     id              TEXT PRIMARY KEY,
@@ -64,6 +73,11 @@ CREATE INDEX IF NOT EXISTS ix_payment_intents_destination ON payment_intents(des
 DECLINE_SUFFIX = "-decline"
 
 
+def new_secret_key() -> str:
+    """A PSP account secret: ``sk_`` + 32 random bytes, urlsafe base64."""
+    return f"sk_{secrets.token_urlsafe(32)}"
+
+
 class PspStore:
     """Accounts and payment intents for the simulator. Thread-safe."""
 
@@ -77,6 +91,13 @@ class PspStore:
         self._lock = threading.RLock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(accounts)")}
+            if "secret_key" not in columns:  # files created before R1-01
+                self._conn.execute("ALTER TABLE accounts ADD COLUMN secret_key TEXT")
+                self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_accounts_secret ON accounts(secret_key)")
+            for row in self._conn.execute("SELECT account_id FROM accounts WHERE secret_key IS NULL").fetchall():
+                self._conn.execute("UPDATE accounts SET secret_key = ? WHERE account_id = ?",
+                                   (new_secret_key(), row["account_id"]))
 
     # ------------------------------------------------------------------ plumbing
 
@@ -111,20 +132,26 @@ class PspStore:
     # ------------------------------------------------------------------ accounts
 
     def upsert_account(self, account_id: str, display_name: str | None = None) -> dict[str, str]:
-        """Create the account, or update its display name. Idempotent."""
+        """Create the account (issuing its secret key), or update its display name. Idempotent.
+
+        Returns ``{account_id, display_name, secret_key}``; an existing account keeps its secret.
+        """
         with self._tx() as c:
-            row = c.execute("SELECT display_name FROM accounts WHERE account_id = ?", (account_id,)).fetchone()
+            row = c.execute("SELECT display_name, secret_key FROM accounts WHERE account_id = ?",
+                            (account_id,)).fetchone()
             if row is None:
-                name = display_name or account_id
-                c.execute("INSERT INTO accounts(account_id, display_name) VALUES (?, ?)", (account_id, name))
-            elif display_name and display_name != row["display_name"]:
-                name = display_name
-                c.execute("UPDATE accounts SET display_name = ? WHERE account_id = ?", (name, account_id))
+                name, secret = display_name or account_id, new_secret_key()
+                c.execute("INSERT INTO accounts(account_id, display_name, secret_key) VALUES (?, ?, ?)",
+                          (account_id, name, secret))
             else:
-                name = row["display_name"]
-        return {"account_id": account_id, "display_name": name}
+                name, secret = row["display_name"], row["secret_key"]
+                if display_name and display_name != name:
+                    name = display_name
+                    c.execute("UPDATE accounts SET display_name = ? WHERE account_id = ?", (name, account_id))
+        return {"account_id": account_id, "display_name": name, "secret_key": secret}
 
     def get_account(self, account_id: str) -> dict[str, str] | None:
+        """Public account data (no secret)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT account_id, display_name FROM accounts WHERE account_id = ?", (account_id,)
@@ -132,9 +159,31 @@ class PspStore:
         return dict(row) if row else None
 
     def list_accounts(self) -> list[dict[str, str]]:
+        """Public account data (no secrets), by id."""
         with self._lock:
             rows = self._conn.execute("SELECT account_id, display_name FROM accounts ORDER BY account_id").fetchall()
         return [dict(r) for r in rows]
+
+    def authenticates(self, account_id: str, secret_key: str | None) -> bool:
+        """True when ``secret_key`` is ``account_id``'s secret (constant-time comparison)."""
+        if not secret_key:
+            return False
+        with self._lock:
+            row = self._conn.execute("SELECT secret_key FROM accounts WHERE account_id = ?", (account_id,)).fetchone()
+        stored = row["secret_key"] if row else None
+        # Compare against a dummy for unknown accounts so timing does not reveal which ids exist.
+        return hmac.compare_digest((stored or "sk_unknown_account").encode(), secret_key.encode()) and stored is not None
+
+    def account_for_secret(self, secret_key: str | None) -> str | None:
+        """The account a secret belongs to, if any."""
+        if not secret_key:
+            return None
+        with self._lock:
+            row = self._conn.execute("SELECT account_id, secret_key FROM accounts WHERE secret_key = ?",
+                                     (secret_key,)).fetchone()
+        if row is None or not hmac.compare_digest(row["secret_key"].encode(), secret_key.encode()):
+            return None
+        return row["account_id"]
 
     # ------------------------------------------------------------------ payment intents
 
@@ -208,6 +257,20 @@ class PspStore:
         with self._tx() as c:
             self._require(c, intent_id, S.PROCESSING, "settle")
             return self._set(c, intent_id, S.SUCCEEDED)
+
+    def fail(self, intent_id: str, reason: str) -> PaymentIntent:
+        """Admin control: ``processing`` or ``requires_confirmation`` → ``failed`` with ``reason``
+        (e.g. a bank transfer that was returned; R1-15)."""
+        with self._tx() as c:
+            intent = self._get(c, intent_id)
+            if intent.status not in (S.PROCESSING, S.REQUIRES_CONFIRMATION):
+                raise AshreError(
+                    ErrorCode.CONFLICT,
+                    f"cannot fail a payment intent in status {intent.status.value!r} "
+                    "(needs 'processing' or 'requires_confirmation')",
+                    {"id": intent_id, "status": intent.status.value, "action": "fail"},
+                )
+            return self._set(c, intent_id, S.FAILED, reason)
 
     def refund(self, intent_id: str, *, account_id: str | None = None) -> PaymentIntent:
         """Full refund: ``succeeded`` → ``refunded``.

@@ -21,6 +21,14 @@ Trust rules (PLAN §2.3, §4.3, R0-01):
 * ``/verify`` sends ``{nonce, audience: registry_id}`` and requires the signed response to carry the
   endpoint being verified and this registry's id, which defeats relayed challenges.
 * On success the record adopts the manifest the vendor serves from its own origin.
+* Only an identity mismatch, a bad or missing signature, or a derivable key demotes a verified vendor
+  (PLAN §4.13.17, R1-12). Transient failures (unreachable, timeout, 5xx, parse errors, unsafe-URL
+  resolution) during ``/verify`` or ``/refresh`` are recorded in ``health`` and ``verification_error``
+  and leave ``verified`` unchanged.
+* Every vendor-supplied URL (well-known, challenge, MCP endpoint) passes
+  ``ashre.netpolicy.check_outbound_url`` first (``allow_private_urls`` for dev stacks); redirects are
+  never followed (§4.13.16, R1-11). Manifests carrying the derivable development key are refused
+  unless ``allow_dev_keys`` (§4.13.15, R1-13).
 
 The registry is never in the payment path. Errors are ``{"error": {code, message, details}}``;
 verification failures are ``verification_failed`` (422).
@@ -43,17 +51,22 @@ from ..protocol.canonical import canonical_json
 from ..protocol.clock import Clock, SystemClock, now_iso
 from ..protocol.crypto import public_key_from_jwk
 from ..protocol.errors import AshreError, ErrorCode, SignatureInvalid
-from ..protocol.models import KeySet, VendorManifest, VendorRecord, VendorStatus
+from ..protocol.models import HealthReport, KeySet, VendorManifest, VendorRecord, VendorStatus
 from .discovery import DiscoverQuery, discover
 from .health import probe_health
 from .store import RegistryStore
 from .verify import (
     DEFAULT_REGISTRY_ID,
-    IDENTITY_MISMATCH,
+    DEMOTING_REASONS,
+    UNREACHABLE_REASONS,
+    Resolver,
     VerificationFailed,
+    check_key_policy,
     fetch_well_known,
+    is_dev_key,
     match_well_known,
     same_key,
+    url_policy,
     verify_vendor,
 )
 
@@ -112,18 +125,27 @@ def create_registry_app(
     clock: Clock | None = None,
     http_client: httpx.AsyncClient | None = None,
     registry_id: str = DEFAULT_REGISTRY_ID,
+    allow_private_urls: bool = False,
+    allow_dev_keys: bool = False,
+    url_resolver: Resolver | None = None,
 ) -> FastAPI:
     """Build the registry.
 
-    ``http_client`` is used for every outbound call to vendors. ``registry_id`` is the audience this
-    registry puts in key challenges and requires vendors to echo in their signed responses.
+    * ``http_client`` is used for every outbound call to vendors; it must not follow redirects.
+    * ``registry_id`` is the audience this registry puts in key challenges and requires vendors to echo.
+    * ``allow_private_urls`` lets vendor URLs point at localhost/private addresses (dev stacks only).
+    * ``allow_dev_keys`` accepts the derivable ``KeyPair.deterministic(vendor_id)`` key (dev stacks only).
+    * ``url_resolver`` replaces DNS resolution in the URL policy (tests).
     """
     if not registry_id:
         raise ValueError("registry_id must not be empty")
+    if http_client is not None and http_client.follow_redirects:
+        raise ValueError("the registry's http_client must not follow redirects (PLAN §4.13.16)")
     clock = clock or SystemClock()
     owns_http = http_client is None
     http = http_client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
     store = RegistryStore(db_path)
+    url_check = url_policy(allow_private=allow_private_urls, resolver=url_resolver)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -137,7 +159,13 @@ def create_registry_app(
     app.state.clock = clock
     app.state.http = http
     app.state.registry_id = registry_id
+    app.state.allow_private_urls = allow_private_urls
+    app.state.allow_dev_keys = allow_dev_keys
     _install_error_handlers(app)
+
+    def transient_health(failure: VerificationFailed) -> HealthReport:
+        status = "unreachable" if failure.reason in UNREACHABLE_REASONS else "degraded"
+        return HealthReport(status=status, latency_ms=None, checked_at=now_iso(clock), detail=str(failure))
 
     def get_or_404(vendor_id: str) -> VendorRecord:
         record = store.get(vendor_id)
@@ -165,6 +193,11 @@ def create_registry_app(
         except SignatureInvalid as exc:
             raise AshreError(ErrorCode.INVALID_REQUEST, f"public_key is not usable: {exc}",
                              {"kid": manifest.public_key.kid}) from exc
+        if not allow_dev_keys and is_dev_key(manifest):
+            raise AshreError(ErrorCode.INVALID_REQUEST,
+                             "public_key is the derivable development key for this vendor id; "
+                             "configure a real signing seed",
+                             {"reason": "dev_key", "kid": manifest.public_key.kid})
         now = now_iso(clock)
         vendor_id = manifest.vendor_id
         existing = store.get(vendor_id)
@@ -213,20 +246,27 @@ def create_registry_app(
         conflict = AshreError(ErrorCode.CONFLICT, "registration changed during verification; retry",
                               {"vendor_id": vendor_id})
         try:
-            outcome = await verify_vendor(candidate, http, clock, registry_id=registry_id)
+            outcome = await verify_vendor(candidate, http, clock, registry_id=registry_id, url_check=url_check,
+                                          allow_dev_keys=allow_dev_keys)
         except VerificationFailed as failure:
             if changed_during(vendor_id, before):
                 raise conflict
             now = now_iso(clock)
+            demoted = False
             if pending is not None:
                 # A failed update is discarded; the served manifest and verified status are untouched.
                 current = store.update(vendor_id, now=now, pending_manifest=None)
+            elif record.status == VendorStatus.VERIFIED and failure.reason not in DEMOTING_REASONS:
+                # Transient (vendor restarting, 5xx, timeout, DNS): record it, keep vouching (R1-12).
+                current = store.update(vendor_id, verification_error=str(failure), health=transient_health(failure))
             else:
+                demoted = record.status == VendorStatus.VERIFIED
                 current = store.update(vendor_id, now=now, status=VendorStatus.FAILED, verified_at=None,
                                        verification_error=str(failure))
             raise AshreError(ErrorCode.VERIFICATION_FAILED, f"verification failed: {failure.reason}",
                              {"vendor_id": vendor_id, "reason": failure.reason, "verification_error": str(failure),
-                              "pending_update_discarded": pending is not None, "record": _record_json(current)})
+                              "pending_update_discarded": pending is not None, "demoted": demoted,
+                              "record": _record_json(current)})
         if changed_during(vendor_id, before):
             raise conflict
         now = now_iso(clock)
@@ -277,20 +317,23 @@ def create_registry_app(
     async def refresh(vendor_id: str) -> dict[str, Any]:
         record = get_or_404(vendor_id)
         before = _state(record)
-        health = await probe_health(record.manifest.mcp_endpoint, http, clock)
+        health = await probe_health(record.manifest.mcp_endpoint, http, clock, url_check=url_check)
         well_known: dict[str, Any] = {"status": "ok", "error": None}
         served = None
         try:
-            served = await fetch_well_known(record.manifest, http)
+            check_key_policy(record.manifest, allow_dev_keys=allow_dev_keys)
+            served = await fetch_well_known(record.manifest, http, url_check=url_check)
             match_well_known(record.manifest, served)
         except VerificationFailed as failure:
             served = None
             well_known = {"status": "error", "error": str(failure)}
-            if (failure.reason in IDENTITY_MISMATCH and record.status == VendorStatus.VERIFIED
-                    and not changed_during(vendor_id, before)):
-                # The origin no longer serves the verified identity: stop vouching for it.
-                store.update(vendor_id, now=now_iso(clock), status=VendorStatus.FAILED, verified_at=None,
-                             verification_error=str(failure))
+            if record.status == VendorStatus.VERIFIED and not changed_during(vendor_id, before):
+                if failure.reason in DEMOTING_REASONS:
+                    # The origin no longer serves the verified identity: stop vouching for it.
+                    store.update(vendor_id, now=now_iso(clock), status=VendorStatus.FAILED, verified_at=None,
+                                 verification_error=str(failure))
+                else:  # transient: recorded, verified status unchanged (R1-12)
+                    store.update(vendor_id, verification_error=str(failure))
         if changed_during(vendor_id, before):
             current = get_or_404(vendor_id)
             return {**_record_json(current), "refresh": {"well_known": {"status": "skipped",
@@ -299,13 +342,15 @@ def create_registry_app(
         if served is not None:
             fields["catalog"] = served.catalog
             fields["manifest"] = record.manifest.model_copy(update={"catalog": served.catalog})
+            if record.status == VendorStatus.VERIFIED:
+                fields["verification_error"] = None  # an earlier transient failure has cleared
         current = store.update(vendor_id, **fields)
         return {**_record_json(current), "refresh": {"well_known": well_known}}
 
     @app.get("/v2/vendors/{vendor_id}/health")
     async def health(vendor_id: str) -> dict[str, Any]:
         record = get_or_404(vendor_id)
-        report = await probe_health(record.manifest.mcp_endpoint, http, clock)
+        report = await probe_health(record.manifest.mcp_endpoint, http, clock, url_check=url_check)
         current = store.get(vendor_id)
         if current is not None and current.manifest.mcp_endpoint == record.manifest.mcp_endpoint:
             store.update(vendor_id, health=report)

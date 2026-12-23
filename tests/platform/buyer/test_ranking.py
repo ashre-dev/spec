@@ -124,12 +124,24 @@ def test_limit_per_vendor_and_dedupe():
     assert [r.rank for r in rank_candidates(intent, JACKETS, limit=2)] == [1, 2]
 
 
-def test_other_currency_is_not_filtered_but_marked_not_comparable():
-    intent = parse_intent("jacket under 100 eur")
+def test_other_currency_without_a_budget_is_ranked_but_marked_not_comparable():
+    intent = parse_intent("jacket")
     usd = hit("us-shop", "US-1", "Jacket", "150.00", currency="USD")
     ranked = rank_candidates(intent, [usd])
     assert ranked and ranked[0].breakdown.price_fit == 0.5
     assert any("not comparable" in r for r in ranked[0].breakdown.reasons)
+
+
+def test_with_a_budget_other_currencies_are_filtered_out():
+    """R1-24: no currency conversion in v0.2, so a USD price can never satisfy a EUR budget."""
+    from ashre.buyer.ranking import filter_reason
+
+    usd = hit("us-shop", "US-1", "Jacket", "5000.00", currency="USD")
+    eur = hit("kestrel-outdoor", "KST-1", "Jacket", "90.00")
+    for text in ("jacket under 100 eur", "jacket over 50 eur"):
+        intent = parse_intent(text)
+        assert [r.sku for r in rank_candidates(intent, [usd, eur])] == ["KST-1"]
+        assert filter_reason(intent, usd) == "priced in USD; the budget is in EUR"
 
 
 def test_without_budget_cheapest_gets_full_price_fit():

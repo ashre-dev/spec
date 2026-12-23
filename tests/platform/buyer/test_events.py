@@ -20,7 +20,8 @@ EXPECTED_TYPES = [
     "session.started", "registry.discovered", "vendor.connected", "vendor.payment_required", "payment.access_paid",
     "vendor.access_granted", "vendor.search_results", "vendor.skipped", "quote.received", "quote.verified",
     "quote.rejected", "approval.required", "approval.granted", "approval.declined", "reservation.held",
-    "payment.order_paid", "order.placed", "receipt.verified", "session.completed", "session.failed", "wire",
+    "payment.order_paid", "order.placed", "receipt.verified", "session.completed", "session.failed",
+    "session.cancelled", "wire",
 ]
 
 
@@ -30,6 +31,15 @@ async def collect(bus: EventBus, **kw) -> list[AgentEvent]:
 
 def test_event_types_match_the_console_ux_vocabulary_exactly():
     assert [t.value for t in AgentEventType] == EXPECTED_TYPES
+
+
+def test_session_cancelled_is_terminal_and_ends_every_stream(clock):
+    bus = EventBus("ses_c", clock=clock)
+    bus.publish(AgentEventType.SESSION_STARTED, actor=ACTOR_SHOPPER, summary="start")
+    end = bus.publish(AgentEventType.SESSION_CANCELLED, actor=ACTOR_SHOPPER, summary="Shopper declined every offer.")
+    assert end.terminal and bus.closed
+    with pytest.raises(EventBusClosed):
+        bus.publish(AgentEventType.WIRE, actor=ACTOR_BUYER, summary="late")
 
 
 def test_session_states_cover_the_state_machine():
