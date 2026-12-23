@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Shop · ASHRE Console</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+
+  <header id="app-header">
+    <div class="header-inner">
+      <a class="logo" href="#/shop" aria-label="ASHRE console home"><span class="logo-accent">ASHRE</span><span class="logo-rest"> console</span></a>
+      <nav id="tabs" role="tablist" aria-label="Screens">
+        <a role="tab" id="tab-shop" href="#/shop" aria-selected="true" tabindex="0">Shop</a>
+        <a role="tab" id="tab-orders" href="#/orders" aria-selected="false" tabindex="-1">Orders</a>
+        <a role="tab" id="tab-merchants" href="#/merchants" aria-selected="false" tabindex="-1">Merchants</a>
+        <a role="tab" id="tab-registry" href="#/registry" aria-selected="false" tabindex="-1">Registry</a>
+      </nav>
+      <div class="header-right">
+        <span id="stack-status" class="stack-status" data-status="checking" title="Console, registry and vendors">
+          <span class="dot" aria-hidden="true"></span><span class="stack-label">Checking…</span>
+        </span>
+        <button id="theme-toggle" class="btn btn-ghost icon-btn" type="button" aria-label="Switch to dark theme">
+          <span aria-hidden="true" class="theme-icon">☾</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="global-banner" class="global-banner" role="status" hidden></div>
+
+  <main id="view" tabindex="-1"></main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="countdown-announcer" class="sr-only" aria-live="polite"></div>
+  <div id="session-announcer" class="sr-only" aria-live="polite"></div>
+
+  <!-- Wire inspector drawer (Shop · live session) -->
+  <aside id="wire-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="wire-title" hidden>
+    <div class="drawer-head">
+      <h2 id="wire-title" tabindex="-1">Wire inspector</h2>
+      <button id="wire-close" class="btn btn-ghost icon-btn" type="button" aria-label="Close the wire inspector">✕</button>
+    </div>
+    <div class="drawer-filters">
+      <label class="field-inline">Actor
+        <select id="wire-filter-actor"><option value="">All actors</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="wire-filter-errors"> Only errors and 402</label>
+    </div>
+    <p class="drawer-help">Every MCP and HTTP exchange the buyer agent made in this session. Tokens are redacted.</p>
+    <ol id="wire-list" class="wire-list"></ol>
+    <p id="wire-empty" class="empty">No wire traffic yet.</p>
+  </aside>
+
+  <!-- Reorder with substitutions (Orders) -->
+  <dialog id="reorder-dialog" class="dialog" aria-labelledby="reorder-title">
+    <div class="dialog-inner">
+      <h2 id="reorder-title" tabindex="-1">Reorder</h2>
+      <p class="lede">Some items have changed since you bought them.</p>
+      <div id="reorder-body" class="reorder-body"></div>
+      <p class="muted small">The agent will get fresh signed quotes. You approve before anything is paid.</p>
+      <div class="dialog-actions">
+        <button id="reorder-cancel" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="reorder-continue" class="btn btn-primary" type="button">Continue to quotes →</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Deprecate (Merchants) -->
+  <dialog id="deprecate-dialog" class="dialog" aria-labelledby="deprecate-title">
+    <form class="dialog-inner" method="dialog" novalidate>
+      <h2 id="deprecate-title" tabindex="-1">Deprecate</h2>
+      <p id="deprecate-product" class="dialog-product"></p>
+      <p class="muted">It stays purchasable until the sunset date, hidden from search.</p>
+      <div class="field combo">
+        <label for="successor-search">Successor (optional)</label>
+        <input id="successor-search" type="text" role="combobox" aria-controls="successor-options" aria-expanded="false"
+               aria-autocomplete="list" autocomplete="off" placeholder="Search active products…">
+        <ul id="successor-options" class="combo-options" role="listbox" aria-label="Active products" hidden></ul>
+        <div id="successor-chip" class="chip-row" hidden></div>
+      </div>
+      <div class="field">
+        <label for="sunset-date">Sunset date</label>
+        <input id="sunset-date" type="date" aria-describedby="sunset-help">
+        <span id="sunset-help" class="help"></span>
+      </div>
+      <div class="field">
+        <label for="deprecate-note">Note shown to buyers</label>
+        <textarea id="deprecate-note" rows="2" maxlength="300" placeholder="Replaced by the Gen 2 model…"></textarea>
+      </div>
+      <p id="deprecate-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close>Cancel</button>
+        <button id="deprecate-submit" class="btn btn-primary" type="submit">Deprecate product</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Discontinue (Merchants) -->
+  <dialog id="discontinue-dialog" class="dialog" aria-labelledby="discontinue-title">
+    <form class="dialog-inner" method="dialog" novalidate>
+      <h2 id="discontinue-title" tabindex="-1">Discontinue</h2>
+      <p id="discontinue-product" class="dialog-product"></p>
+      <div class="field combo">
+        <label for="discontinue-successor-search">Successor (optional)</label>
+        <input id="discontinue-successor-search" type="text" role="combobox" aria-controls="discontinue-successor-options"
+               aria-expanded="false" aria-autocomplete="list" autocomplete="off" placeholder="Search active products…">
+        <ul id="discontinue-successor-options" class="combo-options" role="listbox" aria-label="Active products" hidden></ul>
+        <div id="discontinue-successor-chip" class="chip-row" hidden></div>
+      </div>
+      <div class="field">
+        <label for="discontinue-note">Note shown to buyers</label>
+        <textarea id="discontinue-note" rows="2" maxlength="300"></textarea>
+      </div>
+      <div class="warning-block" role="note">
+        <span aria-hidden="true">⚠</span>
+        Discontinuing is permanent. The SKU stays resolvable for past orders and mirrors, but it can never be sold again.
+      </div>
+      <label class="check"><input id="discontinue-ack" type="checkbox" aria-describedby="discontinue-error"> I understand this cannot be undone</label>
+      <p id="discontinue-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close>Cancel</button>
+        <button id="discontinue-submit" class="btn btn-danger" type="submit">Discontinue product</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
