@@ -92,7 +92,8 @@ h3 { font-size: var(--fs-lg); line-height: var(--lh-lg); }
 h1::before { content: "# "; color: var(--text-lo); speak: none; }
 h2.hashed::before { content: "## "; color: var(--text-lo); speak: none; }
 h1:focus, h2:focus { outline: none; }
-h1:focus-visible, h2:focus-visible { box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+/* headings receive focus programmatically on route/panel changes; they are not controls, so no ring */
+h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { box-shadow: none; }
 p { margin: 0; }
 a { color: var(--accent); }
 a:hover { text-decoration-thickness: 2px; }
@@ -197,6 +198,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill .dot { background: currentColor; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); }
+.card > h2 { margin-bottom: var(--space-3); }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); margin-bottom: var(--space-4); }
 .panel h2 { margin-bottom: var(--space-2); }
 .panel[data-tone] { border-color: var(--tone); background: var(--tone-bg); }
@@ -269,7 +271,7 @@ td.num, th.num { text-align: right; }
 .toast[data-kind="error"] .toast-icon { color: var(--danger); }
 .toast[data-kind="info"] .toast-icon { color: var(--info); }
 .toast .toast-text { flex: 1; overflow-wrap: anywhere; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes toast-in { from { transform: translateY(6px); } }
 
 /* dialogs */
 .dialog {
@@ -358,9 +360,10 @@ td.num, th.num { text-align: right; }
   display: grid; grid-auto-rows: auto; column-gap: 0; row-gap: 6px; padding: 0 0 var(--space-4);
   grid-template-columns: repeat(var(--lanes, 3), minmax(170px, 1fr)); min-width: calc(var(--lanes, 3) * 170px);
   /* a dashed-looking life line down the centre of every lane */
-  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-image: linear-gradient(to right, transparent calc(50% - 0.5px), var(--border) calc(50% - 0.5px),
+    var(--border) calc(50% + 0.5px), transparent calc(50% + 0.5px));
   background-size: calc(100% / var(--lanes, 3)) 100%;
-  background-position: calc(50% / var(--lanes, 3)) 0;
+  background-position: 0 0;
 }
 .lane-header {
   position: sticky; top: 0; z-index: 3; grid-row: 1; background: var(--surface); border-bottom: 1px solid var(--border);
@@ -373,7 +376,7 @@ td.num, th.num { text-align: right; }
   border-left: 3px solid var(--border-strong); border-radius: var(--radius-md); padding: 8px 10px; min-width: 0;
   box-shadow: var(--shadow-1); animation: card-in var(--dur) ease-out;
 }
-@keyframes card-in { from { opacity: 0; } }
+@keyframes card-in { from { transform: translateY(4px); box-shadow: 0 0 0 2px var(--info-bg); } }
 .event-card[data-kind="danger"] { border-left-color: var(--danger); }
 .event-card[data-kind="warning"] { border-left-color: var(--warn); }
 .event-card[data-kind="ok"] { border-left-color: var(--ok); }
@@ -493,7 +496,7 @@ td.num, th.num { text-align: right; }
 .feed-event { border-left: 2px solid var(--border-strong); padding: 2px 0 2px 8px; font-size: var(--fs-sm); line-height: var(--lh-sm); }
 .feed-event[data-type$="deprecated"] { border-left-color: var(--warn); }
 .feed-event[data-type$="discontinued"] { border-left-color: var(--danger); }
-.feed-event[data-type$="created"], .feed-event[data-type$="reactivated"] { border-left-color: var(--ok); }
+.feed-event[data-type$="created"], .feed-event[data-type$="added"], .feed-event[data-type$="reactivated"] { border-left-color: var(--ok); }
 .feed-event.new { animation: card-in var(--dur) ease-out; }
 .feed-event .feed-title { font-family: var(--font-mono); font-weight: 600; }
 .feed-event .feed-sku { font-family: var(--font-mono); color: var(--text-mid); overflow-wrap: anywhere; }
@@ -538,6 +541,7 @@ td.num, th.num { text-align: right; }
   .lane-header, .arrow { display: none; }
   .event-card { margin: 0 8px; }
   .actor-chip { display: inline-flex; }
+  .event-head .actor { display: none; }
   .arrow-text { display: inline; color: var(--text-lo); }
   .offers { grid-template-columns: 1fr; }
   .offer-card .approve-wrap { position: sticky; bottom: 8px; }

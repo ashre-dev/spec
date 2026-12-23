@@ -3,7 +3,7 @@
 
 import { get, post } from "../api.js";
 import { t } from "../copy.js";
-import { busy, clear, h, replace } from "../dom.js";
+import { append, busy, clear, h, replace } from "../dom.js";
 import { dateTime, digestShort, relative } from "../format.js";
 import * as toast from "../ui/toast.js";
 
@@ -67,7 +67,7 @@ function card(v, reloadAll) {
   else if (v.freshness === "stale") freshText = `⚠ ${t("registry.stale", { a: snap.version ?? "?", b: live ? live.version : "?" })}`;
   else freshText = `○ ${t("registry.unknown")}`;
 
-  el.append(
+  append(el, [
     h("div", { class: "vendor-card-head" },
       h("h2", { class: "h3", style: { fontSize: "var(--fs-lg)" }, text: name }),
       h("span", { class: "badge vendor-status", dataset: { status: r.status }, "data-tone": statusTone, text: statusText })),
@@ -91,7 +91,7 @@ function card(v, reloadAll) {
       h("dt", { text: "Ships to" }),
       h("dd", { class: "small", text: (m.ships_to || []).join(" ") || "—" })),
     h("div", { class: "panel-actions" }, verifyBtn, refreshBtn),
-  );
+  ]);
 
   verifyBtn.addEventListener("click", async () => {
     const restore = busy(verifyBtn, "Verifying…");

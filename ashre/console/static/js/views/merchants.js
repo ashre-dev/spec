@@ -585,11 +585,24 @@ class MerchantScreen {
 
   feedItem(ev, fresh = false) {
     const type = String(ev.type || "").replace(/^product\./, "");
-    const diffs = Object.entries(ev.changes || {}).map(([field, pair]) => {
-      const [a, b] = Array.isArray(pair) ? pair : [undefined, pair];
-      const fmt = (v) => field === "price" ? money(v, this.cur) : (v === null || v === undefined ? "—" : String(typeof v === "object" ? JSON.stringify(v) : v).slice(0, 40));
-      return `${field}: ${fmt(a)} → ${fmt(b)}`;
-    });
+    const changes = ev.changes || {};
+    const fmt = (field, v) => field === "price" ? money(v, this.cur) : (v === null || v === undefined ? "—" : String(typeof v === "object" ? JSON.stringify(v) : v).slice(0, 40));
+    const after = (field) => { const pair = changes[field]; return Array.isArray(pair) ? pair[pair.length - 1] : pair; };
+    let diffs;
+    if (/(added|created)$/.test(type)) {
+      // a new product: its name and price say enough
+      diffs = [after("name"), after("price") !== undefined ? fmt("price", after("price")) : null].filter(Boolean).map(String);
+    } else {
+      const noisy = new Set(["description", "attributes", "tags", "updated_at"]);
+      const fields = Object.keys(changes);
+      const shown = fields.filter((f) => !noisy.has(f));
+      diffs = (shown.length ? shown : fields).slice(0, 4).map((field) => {
+        const pair = changes[field];
+        const [a, b] = Array.isArray(pair) ? pair : [undefined, pair];
+        return `${field}: ${fmt(field, a)} → ${fmt(field, b)}`;
+      });
+      if (fields.length > diffs.length) diffs.push(`+${fields.length - diffs.length} more`);
+    }
     return h("li", { class: ["feed-event", fresh && !prefersReducedMotion() ? "new" : null], dataset: { version: ev.version, type: ev.type } },
       h("div", { class: "feed-title" }, `v${ev.version} ${type}`, h("span", { class: "muted small", title: ev.at, text: `  ${time(ev.at)}` })),
       h("div", { class: "feed-sku", text: ev.sku }),
