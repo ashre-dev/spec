@@ -763,7 +763,7 @@ agent starts, reports, or a merge/tag happens.
 | SQLite concurrency in threaded FastAPI | One connection per store guarded by an `RLock`; `BEGIN IMMEDIATE` for reservations; oversell test with threads |
 | GUI untestable in CI | Console API fully tested; SSE closes on terminal state so ASGI tests finish; live screenshots in M9 |
 | No API key / Docker here | Deterministic planner is the default path; Claude path mocked; Docker validated with `compose config` only |
-| Merging triggers deploy workflows on `main` | Nothing is pushed without approval; flag that `deploy-registry.yml` fires on `pyproject.toml`/`uv.lock` changes reaching `main` |
+| Merging triggers deploy workflows on `main` | Nothing is pushed without approval. The Fly.io registry deploy (`deploy-registry.yml`, `fly.toml`, `Dockerfile.registry`) was retired on 2026-12-23: it never had a token and never deployed. Only the GitHub Pages deploy (`docs/**`) remains |
 | Scope creep | Non-goals (§1.1); milestones gate on acceptance tests, not polish |
 
 ---
