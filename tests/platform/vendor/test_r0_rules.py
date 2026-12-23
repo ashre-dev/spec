@@ -163,21 +163,27 @@ async def test_checkout_refunds_a_second_payment_for_an_already_ordered_quote(h)
     assert err.code == ErrorCode.CONFLICT and err.details["refunded"] is True
 
 
-async def test_refund_backstop_reports_failure_for_an_unrefundable_processing_payment(h):
+async def test_processing_payment_rejected_at_checkout_is_refunded_when_it_settles(h):  # R1-05 (was R1-26)
     quote = h.quote({"STOVE-01": 1})
     intent = h.pay_order(quote, method="bank_transfer")
     h.clock.advance(seconds=900)
     err = await checkout_error(h, h.checkout_params(quote, intent.id))
     assert err.code == ErrorCode.QUOTE_EXPIRED
-    assert err.details["refunded"] is False and err.details["refund_error"]
+    assert err.details["refunded"] is False and err.details["refund_on_settle"] is True
+    assert h.service.store.refund_get(intent.id)["status"] == "on_settle"
+    h.ledger.settle(intent.id)
+    out = await h.service.process_refunds()
+    assert out["refunded"] == [intent.id] and h.ledger.intents[intent.id].status == PaymentIntentStatus.REFUNDED
+    again = await checkout_error(h, h.checkout_params(h.quote({"STOVE-01": 1}), intent.id))
+    assert again.code == ErrorCode.PAYMENT_REUSED  # the claimed reference can never pay an order
 
 
-async def test_invalid_or_reused_payments_are_never_refunded(h):
+async def test_invalid_payments_for_own_quotes_are_refunded_and_reused_ones_never(h):  # R1-06 (was R1-26)
     quote = h.quote({"STOVE-01": 1})
     wrong = h.pay_order(quote, amount="1.00")
     err = await checkout_error(h, h.checkout_params(quote, wrong.id))
-    assert err.code == ErrorCode.PAYMENT_INVALID and "refunded" not in err.details
-    assert h.ledger.intents[wrong.id].status == PaymentIntentStatus.SUCCEEDED
+    assert err.code == ErrorCode.PAYMENT_INVALID and err.details["refunded"] is True
+    assert h.ledger.intents[wrong.id].status == PaymentIntentStatus.REFUNDED
     paid = h.pay_order(quote)
     await h.service.checkout(h.checkout_params(quote, paid.id), "buyer-1")
     other = h.quote({"STOVE-01": 1})

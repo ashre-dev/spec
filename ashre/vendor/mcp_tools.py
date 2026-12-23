@@ -62,8 +62,8 @@ def build_mcp_server(service: VendorService) -> McpServer:
         experimental={"ashre": {"version": PROTOCOL_VERSION, "vendor_id": cfg.vendor_id}},
     )
 
-    def payer(ctx: CallContext) -> str:
-        return ctx.access.payer_id
+    def caller(ctx: CallContext) -> AccessContext:
+        return ctx.access
 
     async def catalog_info(params: m.CatalogInfoParams, ctx: CallContext) -> m.CatalogInfo:
         return service.catalog_info()
@@ -84,13 +84,13 @@ def build_mcp_server(service: VendorService) -> McpServer:
         return service.catalog.changes(params.since_version, params.limit)
 
     async def create_quote(params: m.CreateQuoteParams, ctx: CallContext) -> dict:
-        return service.create_quote(params, payer(ctx))
+        return service.create_quote(params, caller(ctx))
 
     async def reserve(params: m.ReserveParams, ctx: CallContext) -> m.Reservation:
-        return service.reserve(params.quote_id, payer(ctx))
+        return service.reserve(params.quote_id, caller(ctx))
 
     async def checkout(params: m.CheckoutParams, ctx: CallContext) -> dict:
-        return await service.checkout(params, payer(ctx))
+        return await service.checkout(params, caller(ctx))
 
     async def order_status(params: m.OrderStatusParams, ctx: CallContext) -> dict:
         return await service.order_status(params.order_id, params.order_token)

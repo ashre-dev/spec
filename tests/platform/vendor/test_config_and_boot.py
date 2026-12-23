@@ -129,11 +129,12 @@ def test_create_app_from_env_builds_a_seeded_vendor(monkeypatch, tmp_path):
     monkeypatch.setattr("ashre.seed.load_catalog", lambda vendor_id: catalog)
     for name, value in {"VENDOR": "demo-shop", "ASHRE_ADMIN_KEY": "env-admin-key", "PORT": "8299",
                         "DB_PATH": str(tmp_path / "var" / "demo.db"), "PSP_URL": "http://localhost:8101",
-                        "ALLOW_PRIVATE_CALLBACKS": "1"}.items():
+                        "ALLOW_PRIVATE_CALLBACKS": "1", "ASHRE_DEV_MODE": "1"}.items():
         monkeypatch.setenv(name, value)
     app = create_app_from_env()
     cfg = app.state.config
     assert cfg.mcp_endpoint == "http://localhost:8299/mcp" and cfg.allow_private_callbacks is True
+    assert cfg.dev_mode is True
     assert cfg.payment.psp_url == "http://localhost:8101" and app.state.service.catalog.product_count() == 1
     assert (tmp_path / "var" / "demo.db").exists()
     app.state.service.close()
@@ -150,7 +151,8 @@ def _seed_or_skip(vendor_id: str):
 
 async def test_kestrel_boots_from_seed_with_at_least_100_skus(clock):
     _seed_or_skip("kestrel-outdoor")
-    cfg = VendorConfig.from_seed("kestrel-outdoor", "http://kestrel.test", admin_key="kestrel-admin-key")
+    cfg = VendorConfig.from_seed("kestrel-outdoor", "http://kestrel.test", admin_key="kestrel-admin-key",
+                                 dev_mode=True)
     app = build(cfg, clock)
     service = app.state.service
     stats = service.catalog.stats()
@@ -161,7 +163,8 @@ async def test_kestrel_boots_from_seed_with_at_least_100_skus(clock):
 
 async def test_voltline_boots_from_seed(clock):
     _seed_or_skip("voltline-components")
-    cfg = VendorConfig.from_seed("voltline-components", "http://voltline.test", admin_key="voltline-admin-key")
+    cfg = VendorConfig.from_seed("voltline-components", "http://voltline.test", admin_key="voltline-admin-key",
+                                 dev_mode=True)
     app = build(cfg, clock)
     assert app.state.service.catalog.product_count() >= 550
     app.state.service.close()

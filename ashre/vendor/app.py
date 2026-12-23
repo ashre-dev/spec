@@ -23,7 +23,7 @@ from ..protocol.crypto import KeyPair
 from ..protocol.errors import AshreError, ErrorCode
 from ..protocol.version import PROTOCOL_VERSION
 from .admin import admin_router, error_response
-from .config import VendorConfig
+from .config import DevKeyRefused, VendorConfig
 from .mcp_tools import build_mcp_server
 from .service import VendorService, default_gateway
 from .well_known import well_known_router
@@ -56,21 +56,34 @@ def create_vendor_app(
     http_client: httpx.AsyncClient | None = None,
     gateway: PaymentGateway | None = None,
     keypair: KeyPair | None = None,
+    url_resolver: Any = None,
 ) -> FastAPI:
     """Build a vendor agent app. ``app.state.service`` is the ``VendorService``.
 
     ``gateway`` defaults to the PSP at ``config.payment.psp_url`` (imported lazily); ``keypair``
-    defaults to ``config.keypair()``; ``http_client`` is used for PSP calls and order callbacks.
+    defaults to ``config.keypair()``; ``http_client`` is used for PSP calls and order callbacks;
+    ``url_resolver`` replaces DNS resolution in the callback URL policy (tests).
+
+    Raises ``DevKeyRefused`` when the signing key would be the development key derivable from the
+    vendor id (no ``signing_seed_b64``) and ``config.dev_mode`` is false (PLAN §4.13.15). A key
+    injected explicitly with ``keypair=`` is the caller's responsibility and always accepted.
     """
+    effective = keypair or config.keypair()
+    if keypair is None and not config.dev_mode and config.is_dev_key(effective):
+        raise DevKeyRefused(
+            f"{config.vendor_id}: refusing to sign with the development key derivable from the vendor id; "
+            "configure signing_seed_b64 (SIGNING_SEED) or set dev_mode=True (ASHRE_DEV_MODE=1) for local use")
     service = VendorService(
         config,
         clock=clock or SystemClock(),
-        keypair=keypair or config.keypair(),
+        keypair=effective,
         gateway=gateway or default_gateway(config, http_client),
         http_client=http_client,
+        url_resolver=url_resolver,
     )
+    docs = {} if config.dev_mode else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(title=f"ASHRE vendor agent: {config.name}", version=PROTOCOL_VERSION,
-                  description=f"MCP endpoint at {config.mcp_path}; admin API under /admin.")
+                  description=f"MCP endpoint at {config.mcp_path}; admin API under /admin.", **docs)
     app.state.service = service
     app.state.config = config
     install_error_handlers(app)
@@ -85,7 +98,8 @@ def create_app_from_env() -> FastAPI:
 
     Environment: ``VENDOR`` (seed vendor id, required), ``ASHRE_ADMIN_KEY`` (required),
     ``BASE_URL`` (default ``http://localhost:$PORT``), ``PORT`` (default 8201), ``DB_PATH``
-    (default ``var/<vendor>.db``), ``PSP_URL``, ``SIGNING_SEED`` (base64url; dev key if unset),
+    (default ``var/<vendor>.db``), ``PSP_URL``, ``PSP_SECRET_KEY`` (the vendor's PSP account secret),
+    ``SIGNING_SEED`` (base64url; required unless ``ASHRE_DEV_MODE=1``),
     ``ALLOW_PRIVATE_CALLBACKS=1`` (dev stack: allow callbacks to localhost).
     """
     vendor_id = os.environ["VENDOR"]
@@ -101,5 +115,7 @@ def create_app_from_env() -> FastAPI:
         signing_seed_b64=os.environ.get("SIGNING_SEED") or None,
         psp_url=os.environ.get("PSP_URL") or None,
         allow_private_callbacks=os.environ.get("ALLOW_PRIVATE_CALLBACKS", "") in ("1", "true", "yes"),
+        dev_mode=os.environ.get("ASHRE_DEV_MODE", "") in ("1", "true", "yes"),
+        psp_secret_key=os.environ.get("PSP_SECRET_KEY") or None,
     )
     return create_vendor_app(config)
