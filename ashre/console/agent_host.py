@@ -207,6 +207,24 @@ class AgentHost:
             return derive_state(history)
         return state or derive_state(history)
 
+    async def resume_checkout(self, session_id: str) -> Any:
+        """Finish a paid-but-incomplete checkout (PLAN §4.13 rule 19, R2-03) with the same idempotency
+        keys, so nothing is charged twice. 409 when the session has nothing to resume."""
+        agent = self._require()
+        session = self.require(session_id)
+        fn = getattr(agent, "resume_checkout", None)
+        if fn is None:
+            raise HostError("conflict", "this buyer agent cannot resume checkouts", {"state": self.state_of(session)},
+                            status=409)
+        try:
+            await _call(fn, session_id)
+        except Exception as exc:  # noqa: BLE001
+            err = translate(exc, default_code="conflict")
+            if err.code == "conflict":
+                err.details.setdefault("state", self.state_of(session))
+            raise err from exc
+        return session
+
     async def decide(self, session_id: str, *, approve: bool, offer_id: str | None) -> Any:
         """The shopper's decision (console-ux §12.3). The console validates first so the errors are exact."""
         agent = self._require()

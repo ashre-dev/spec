@@ -345,6 +345,12 @@ def create_console_app(
         view = await session_json(session, floor="purchasing" if approve else "cancelled")
         return respond(view, mask_references=True)
 
+    @app.post("/api/sessions/{session_id}/resume-checkout")
+    async def resume_checkout(session_id: str) -> JSONResponse:
+        """Finish a session whose order payment succeeded but whose checkout did not complete (R2-03)."""
+        session = await host.resume_checkout(session_id)
+        return respond(await session_json(session), mask_references=True)
+
     @app.post("/api/sessions/{session_id}/reorder-choices")
     async def reorder_choices(session_id: str, request: Request) -> JSONResponse:
         body = await json_body(request)

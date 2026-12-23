@@ -223,3 +223,10 @@ async def test_console_builds_the_real_agent_with_its_order_book_and_callback_ur
     assert agent.order_book is real.state.order_book
     assert agent.callback_url == f"{CONSOLE}/api/callbacks/orders"
     assert agent.payer_id == "buyer-console"
+
+
+async def test_r2_03_resume_checkout_endpoint_is_wired_and_refuses_when_nothing_is_pending(capi, agent):
+    sid, s = await buy(capi, agent, POWER_BANK)
+    resp = await capi.post(f"/api/sessions/{sid}/resume-checkout", json={})
+    assert resp.status_code == 409 and resp.json()["error"]["code"] == "conflict"
+    assert (await capi.post("/api/sessions/ses_000000000000000000000000/resume-checkout", json={})).status_code == 404
