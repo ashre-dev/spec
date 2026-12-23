@@ -9,7 +9,7 @@ the payment path.
 ASHRE is agent-agnostic: any agent that can make HTTP calls can use it.
 
 > **Status: v0.2 reference platform.** The normative spec is [`spec/ashre-v0.2.md`](spec/ashre-v0.2.md)
-> (146 numbered conformance requirements, JSON Schemas in [`spec/schemas/`](spec/schemas/)). Payments
+> (158 numbered conformance requirements, JSON Schemas in [`spec/schemas/`](spec/schemas/)). Payments
 > run against a local payment-processor simulator; a Stripe connector is included and contract-tested.
 > The v0.1 prototype in `src/` and `sdk/` is kept for reference.
 
@@ -57,14 +57,14 @@ Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run pytest -q                 # the whole suite: protocol, components, end-to-end scenarios
 uv run ashre up                  # start PSP, registry, Kestrel, Voltline and the console locally
-open http://localhost:8000       # the console
+open http://127.0.0.1:8000       # the console
 ```
 
 Headless:
 
 ```bash
 uv run ashre shop "waterproof rain jacket under 200 EUR" --ships-to FI
-uv run ashre conformance http://localhost:8202/mcp --pay --psp-url http://localhost:8101
+uv run ashre conformance http://127.0.0.1:8202/mcp --pay --psp-url http://127.0.0.1:8101 --allow-private-callbacks
 uv run ashre reset               # wipe local state in ./var
 ```
 
@@ -80,6 +80,7 @@ stack = await InProcessStack.start()          # PSP + registry + Kestrel + Voltl
 - `planning/PLAN.md`: architecture, protocol contract, milestones, test strategy.
 - `planning/VALIDATION.md`: evidence per milestone and per user scenario (S1–S10).
 - `planning/reviews/`: independent review reports (R0–R2) and how each finding was resolved.
+- `planning/validation/`: screenshots of the console and live conformance reports from the live runs.
 - CI runs the full suite on every push and pull request (`.github/workflows/ci.yml`).
 
 ## Repository map

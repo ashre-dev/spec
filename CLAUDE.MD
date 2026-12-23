@@ -2,18 +2,23 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Platform v0.2 (active work)
+## Platform v0.2
 
-The product is being rebuilt as the `ashre/` package on branch `feat/ashre-platform-v0.2`.
-**Read `planning/PLAN.md` first** — it is the single source of truth (architecture, protocol
-contract, milestones, file ownership per agent, test strategy). The v0.1 prototype in `src/` and
-`sdk/` is frozen; keep its tests green. Engineering docs live in `planning/`, the normative spec in
-`spec/`; `docs/` is the public site (auto-deploys to ashre.dev) — do not edit it.
+The product is the `ashre/` package (branch `feat/ashre-platform-v0.2`). `planning/PLAN.md` is the
+source of truth (architecture, protocol contract incl. the normative checkout/payment rules in §4.13,
+milestones, ownership); `planning/VALIDATION.md` holds the evidence; `planning/reviews/` the review
+reports R0–R2 and responses. The normative spec is `spec/ashre-v0.2.md` (158 conformance IDs, JSON
+Schemas in `spec/schemas/`, drift-tested). The v0.1 prototype in `src/` and `sdk/` is frozen; keep its
+tests green. `docs/` is the public site (auto-deploys to ashre.dev) — do not edit it.
 
-- Contracts: `ashre/protocol/` (models, tools, signing, money, clock, errors), `ashre/mcp/`
-  (JSON-RPC MCP server/client with HTTP 402), `ashre/payments/base.py` — owned by the orchestrator.
-- In-process multi-service tests: `ashre.testing.RoutingTransport`; frozen time: `FrozenClock`.
-- Run everything: `uv run pytest -q`.
+- Packages: `protocol` (models, signing, money, errors, tools), `mcp` (JSON-RPC server/client with
+  HTTP 402), `payments` (gateway/wallet/lister contracts, PSP + Stripe rails), `psp` (simulator),
+  `registry`, `vendor`, `buyer` (BuyerAgent), `console` (GUI), `conformance` (kit), `seed` (Kestrel
+  121 SKUs, Voltline 606 SKUs, refresh plans), `netpolicy` (SSRF policy), `stack` (whole network
+  in one process), `devstack` + `cli` (`ashre up | shop | conformance | reset`).
+- Tests: `uv run pytest -q` (≈1315). In-process network: `ashre.stack.InProcessStack`; frozen time:
+  `FrozenClock`. Live stack: `uv run ashre up` then `ASHRE_LIVE=1 uv run pytest -q tests/platform/devstack -k live`.
+- Tag milestones only after checking pytest's real exit code (never pipe it through `tail`).
 
 ## What is ASHRE
 

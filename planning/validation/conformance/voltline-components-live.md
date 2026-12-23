@@ -1,19 +1,26 @@
 # ASHRE conformance report — voltline-components
 
 - Endpoint: `http://127.0.0.1:8202/mcp`
-- Run: 2026-12-23T00:32:21.639Z → 2026-12-23T00:32:23.142Z
-- Result: **PASS** — 97 pass, 0 fail, 49 skip (146 requirements)
+- Run: 2026-12-23T06:11:22.972Z → 2026-12-23T06:11:24.511Z
+- Result: **PASS** — 92 pass, 0 fail, 66 skip (158 requirements)
+
+## Side effects of this run
+
+- 19 payments through the vendor's PSP (9 access, 10 order); invalid ones should be refunded
+- order ord_da5aa033033f744d8fff8ef6 (confirmed, total 5.95)
+- order ord_008afcf92962c769953b6303 (confirmed, total 5.25)
+- 7 reservations (they lapse by 2026-12-23T06:21:24.452Z)
 
 ## All requirements
 
 | ID | Status | Mode | Requirement | Detail |
 |---|---|---|---|---|
-| ASHRE-CONV-001 | PASS | A | Signed objects contain no floats. | 7 signed objects |
-| ASHRE-CONV-002 | PASS | P/A | Emitted amounts match ^[0-9]{1,12}\.[0-9]{2}$. | 753 responses walked |
+| ASHRE-CONV-001 | PASS | A | Signed objects contain no floats. | 8 signed objects |
+| ASHRE-CONV-002 | PASS | P/A | Emitted amounts match ^[0-9]{1,12}\.[0-9]{2}$. | 750 responses walked |
 | ASHRE-CONV-003 | PASS | P/A | One currency: product, quote and access currencies equal the manifest currency. |  |
 | ASHRE-CONV-004 | PASS | P/A | Timestamps are UTC ending in Z. |  |
 | ASHRE-CONV-005 | PASS | A | Generated ids are prefixed and unguessable; tokens carry ≥ 256 bits. |  |
-| ASHRE-CONV-006 | PASS | A | SKUs match the pattern and are never reused. | pattern only; reuse across runs is not checked |
+| ASHRE-CONV-006 | SKIP | A | SKUs match the pattern and are never reused. | partial: 606 SKUs match the pattern; not checked: that SKUs are never reused (needs two runs) |
 | ASHRE-CONV-007 | PASS | A | Unknown input fields are rejected. |  |
 | ASHRE-CONV-008 | SKIP | B | Unknown output fields are kept for verification. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-CONV-009 | SKIP | M | Amount inputs accept only plain ASCII decimals. | needs merchant cooperation (admin API or scheduled catalog change) |
@@ -23,11 +30,12 @@
 | ASHRE-SIG-003 | SKIP | B | Trusted keys come only from the registry for verified vendors. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-SIG-004 | SKIP | B | No payment for an unverified quote. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-SIG-005 | SKIP | B | Unverified receipts are flagged. | buyer-agent requirement; not checked against a vendor |
-| ASHRE-SIG-006 | PASS | A/P | Signed objects carry the correct object tag. | checked ['challenge_response', 'quote', 'receipt']; order_callback needs the admin API |
+| ASHRE-SIG-006 | SKIP | A/P | Signed objects carry the correct object tag. | partial: tags on ['challenge_response', 'quote', 'receipt']; not checked: order_callback (needs the admin API) |
 | ASHRE-SIG-007 | PASS | A/B | Key owner is bound to vendor_id. | vendor part (buyer part not checked) |
 | ASHRE-SIG-008 | PASS | P/B | base64url is canonical and unpadded. | vendor part (buyer part not checked) |
 | ASHRE-SIG-009 | SKIP | B | Verify the raw object, then parse. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-SIG-010 | PASS | P | Published JWKs contain no private material. |  |
+| ASHRE-SIG-011 | PASS | P | No derivable development key outside explicit dev mode. |  |
 | ASHRE-MAN-001 | PASS | P | GET {origin}/.well-known/ashre.json → 200 JSON. | 200 application/json |
 | ASHRE-MAN-002 | PASS | P | The manifest's mcp_endpoint origin is the origin serving it. |  |
 | ASHRE-MAN-003 | PASS | P | Manifest validates against VendorManifest. | valid VendorManifest |
@@ -53,6 +61,8 @@
 | ASHRE-REG-009 | SKIP | R | The challenge carries a fresh nonce and the registry's own audience. | registry requirement; not checked against a vendor |
 | ASHRE-REG-010 | SKIP | R | Relayed challenges fail. | registry requirement; not checked against a vendor |
 | ASHRE-REG-011 | SKIP | R | Updates to verified vendors take effect only after re-verification. | registry requirement; not checked against a vendor |
+| ASHRE-REG-012 | SKIP | R | Development keys are refused. | registry requirement; not checked against a vendor |
+| ASHRE-REG-013 | SKIP | R | Only identity failures demote a verified vendor. | registry requirement; not checked against a vendor |
 | ASHRE-MCP-001 | PASS | P | GET on the endpoint → 405 with Allow. |  |
 | ASHRE-MCP-002 | PASS | P | Unknown method → -32601. |  |
 | ASHRE-MCP-003 | PASS | P | initialize returns protocol version and Mcp-Session-Id. |  |
@@ -66,7 +76,7 @@
 | ASHRE-MCP-011 | PASS | P | Tool schemas equal the published schemas. | compared with /Users/chanukya/GIT/spec/spec/schemas |
 | ASHRE-MCP-012 | PASS | P | _meta["ashre/gated"] is correct per tool. |  |
 | ASHRE-MCP-013 | PASS | P | Argument validation precedes the access check. |  |
-| ASHRE-MCP-014 | PASS | P/A | Success results carry matching structuredContent and text content. | 753 results validated against /Users/chanukya/GIT/spec/spec/schemas |
+| ASHRE-MCP-014 | PASS | P/A | Success results carry matching structuredContent and text content. | 750 results validated against /Users/chanukya/GIT/spec/spec/schemas |
 | ASHRE-MCP-015 | PASS | A | Business errors use isError with {code, message, details}. |  |
 | ASHRE-MCP-016 | PASS | A | Internal errors leak no internals. | no tracebacks or file paths in error texts |
 | ASHRE-MCP-017 | PASS | P | Duplicate JSON keys → -32700. |  |
@@ -74,13 +84,13 @@
 | ASHRE-MCP-019 | PASS | P | Unsupported MCP-Protocol-Version → 400. |  |
 | ASHRE-MCP-020 | PASS | P | Oversized bodies → 413. |  |
 | ASHRE-ACC-001 | PASS | P | Gated tool without token → HTTP 402 + WWW-Authenticate + -32040 + PaymentChallenge. | all seven gated tools answer 402 |
-| ASHRE-ACC-002 | PASS | P | Challenge terms equal manifest terms. | methods are the instant subset of the manifest methods |
-| ASHRE-ACC-003 | PASS | P/M | Invalid or expired tokens → 402 (never 401). | bogus token → 402 (expiry part needs a short TTL: not checked) |
+| ASHRE-ACC-002 | PASS | P | Challenge terms equal manifest terms; methods are the manifest's instant subset. | methods are the instant subset of the manifest methods |
+| ASHRE-ACC-003 | SKIP | P/M | Invalid or expired tokens → 402 (never 401). | partial: a bogus token → 402; not checked: a token past expires_at (needs a short TTL or a frozen clock) |
 | ASHRE-ACC-004 | SKIP | B | Pay a challenge only if it matches the registry-served manifest. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-TOOL-001 | PASS | P | catalog_info is free. |  |
 | ASHRE-TOOL-002 | PASS | P | catalog_info identity and terms equal the manifest. |  |
 | ASHRE-TOOL-003 | PASS | A | catalog_info.catalog is live. |  |
-| ASHRE-TOOL-004 | PASS | A | redeem_access verifies the access payment. | foreign-account case skipped (pass foreign_account) |
+| ASHRE-TOOL-004 | SKIP | A | redeem_access verifies the access payment. | partial: the other sub-cases behave; not checked: foreign-account case skipped (pass foreign_account) |
 | ASHRE-TOOL-005 | PASS | A | Payment references redeem once. |  |
 | ASHRE-TOOL-006 | PASS | A | Grant format and expiry. |  |
 | ASHRE-TOOL-007 | PASS | A | page_size ≤ 50. |  |
@@ -111,9 +121,9 @@
 | ASHRE-LC-013 | PASS | A | oldest_retained_version semantics. | oldest retained v1 |
 | ASHRE-LC-014 | SKIP | A+M | Lost history requires resync. | history is within feed_retention_events (needs a vendor whose history was pruned) |
 | ASHRE-QT-001 | PASS | A | Unsupported destination → ships_to_unsupported. | AQ |
-| ASHRE-QT-002 | PASS | A | Unquotable lines → quote_rejected with details = QuoteRejection, one issue per failing line. | no discontinued SKU in the catalog: two of three issue kinds checked |
+| ASHRE-QT-002 | SKIP | A | Unquotable lines → quote_rejected with details = QuoteRejection, one issue per failing line. | partial: not_found and insufficient_stock issues; not checked: a not_purchasable issue (no tombstone) |
 | ASHRE-QT-003 | SKIP | A, skipped if none | Issues for retired SKUs name the successor. | no discontinued product with replaced_by |
-| ASHRE-QT-004 | PASS | A | Quote arithmetic. | identities checked; volume tiers and shipping policy are not published, so only their form is |
+| ASHRE-QT-004 | SKIP | A | Quote arithmetic. | partial: line totals, sums, total and whole-percent discounts are exact; not checked: which volume tier and shipping rate apply (the policy is not published) |
 | ASHRE-QT-005 | PASS | A | Quote expiry. |  |
 | ASHRE-QT-006 | PASS | A | pay_to equals the manifest payment terms. |  |
 | ASHRE-QT-007 | PASS | A | Quotes verify with the registry key. | verified with the manifest key (standalone mode) |
@@ -123,28 +133,37 @@
 | ASHRE-QT-011 | SKIP | A+M | Lifecycle beats price lock at reserve. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
 | ASHRE-QT-012 | PASS | A | Over-limit quantities are line issues. |  |
 | ASHRE-QT-013 | SKIP | A, skipped if none | Deprecated lines carry lifecycle hints. | no purchasable deprecated product |
-| ASHRE-RES-001 | PASS | A | Reservations are all-or-nothing. | VLT-TST-COMPTEST exhausted (53 units held for the reservation TTL) |
+| ASHRE-QT-014 | PASS | A | Quotes are bound to the creating access token. | reserve and checkout with a second token of the same payer are refused |
+| ASHRE-RES-001 | SKIP | A | Reservations are all-or-nothing. | needs a product with 2–10 units available (larger holds hit the per-token caps) |
 | ASHRE-RES-002 | SKIP | A | No overselling under concurrency. | needs a product with a handful of units and many payers (merchant cooperation) |
 | ASHRE-RES-003 | PASS | A | Holds reduce available. |  |
 | ASHRE-RES-004 | PASS | A | Re-reserving returns the existing hold. | same reservation; available reduced once |
 | ASHRE-RES-005 | SKIP | A+M | Expired holds release stock. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
-| ASHRE-RES-006 | PASS | A | Held reservations per payer are capped. |  |
+| ASHRE-RES-006 | PASS | A | Held reservations per payer are capped. | cap of 5 held reservations |
+| ASHRE-RES-007 | PASS | A | One token cannot hold a product's whole stock. | VLT-RES-025W-12R-P10: a whole-stock hold by one token is refused |
 | ASHRE-CHK-001 | PASS | A | Idempotent replay returns the same order. |  |
 | ASHRE-CHK-002 | PASS | A | Same key, different request → idempotency_conflict. |  |
 | ASHRE-CHK-003 | PASS | A | Shipping country must match the quote. |  |
 | ASHRE-CHK-004 | PASS | A | Reused payment → payment_reused. |  |
 | ASHRE-CHK-005 | PASS | A | Confirmed orders carry a matching signed receipt. |  |
-| ASHRE-CHK-006 | PASS | A, simulator | Processing payments create pending_payment orders without receipt. |  |
+| ASHRE-CHK-006 | SKIP | A, simulator | Processing payments create pending_payment orders without receipt. | leaves a pending bank-transfer order behind; enable with pending_orders=True |
 | ASHRE-CHK-007 | PASS | A | Early failures have no side effects. | rejected without side effects |
 | ASHRE-CHK-008 | SKIP | A+M | Honour rule: a held reservation is honoured. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
-| ASHRE-CHK-009 | SKIP | A+M | Refund backstop. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
+| ASHRE-CHK-009 | PASS | A | Refund backstop. | conflict, refunded |
 | ASHRE-CHK-010 | PASS | A | Order payments are bound to the token's payer. |  |
 | ASHRE-CHK-011 | PASS | A, simulator; skipped if all methods accepted | Order payments use an accepted method. | upi |
-| ASHRE-CHK-012 | PASS | A | Callback URL policy. | http://127.0.0.1:9/x accepted (dev-allow mode); http://169.254.169.254/ accepted (dev-allow mode) |
+| ASHRE-CHK-012 | SKIP | A | Callback URL policy. | partial: credentials and non-http schemes refused; not checked: the address policy (the vendor runs in dev-allow mode) |
 | ASHRE-CHK-013 | SKIP | A, simulator | Failed pending payments cancel the order and release stock. | not checked by the kit |
-| ASHRE-CHK-014 | PASS | A+M | status_sequence equals len(status_history). | initial state only (merchant status changes need the admin API) |
+| ASHRE-CHK-014 | SKIP | A+M | status_sequence equals len(status_history). | partial: status_sequence 1 with one history entry at checkout; not checked: later merchant status changes (need the admin API) |
+| ASHRE-CHK-015 | PASS | A | Invalid payments for the caller's own quote are refunded. | refunded |
+| ASHRE-CHK-016 | PASS | A | Claim before refund: a payment never both fulfils and is refunded. | one order; the other three concurrent calls → payment_reused |
+| ASHRE-CHK-017 | SKIP | A+M | Merchant cancellations are refunded. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
+| ASHRE-CHK-018 | SKIP | A | A callback URL never fails a paid checkout. | the vendor runs in dev-allow mode and accepted the private callback URL |
+| ASHRE-CHK-019 | SKIP | A+M | A lapsed reservation falls back to the no-reservation path. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
 | ASHRE-PAY-001 | SKIP | B | Payment metadata carries purpose, vendor_id and quote_id; one payer id per access token. | buyer-agent requirement; not checked against a vendor |
-| ASHRE-PAY-002 | PASS | A | Vendors verify payments with account-scoped retrieval and exact checks. | destination case skipped (pass foreign_account); amount checked by CHK-007 |
+| ASHRE-PAY-002 | SKIP | A | Vendors verify payments with account-scoped retrieval and exact checks. | partial: currency, purpose, vendor_id and quote_id cases (amount: CHK-007); not checked: the wrong-destination case (pass foreign_account) |
+| ASHRE-PAY-003 | SKIP | A+M | Unclaimed order payments are swept. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
+| ASHRE-PAY-004 | SKIP | B | Buyers retry with the same idempotency keys. | buyer-agent requirement; not checked against a vendor |
 | ASHRE-CB-001 | SKIP | A+M | Callbacks are signed. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
 | ASHRE-CB-002 | SKIP | A+M | Callback status/time match the order history. | needs merchant cooperation (admin API, short TTLs or a scheduled catalog change) |
 | ASHRE-CB-003 | SKIP | B | Receivers reject invalid callback signatures. | buyer-agent requirement; not checked against a vendor |
