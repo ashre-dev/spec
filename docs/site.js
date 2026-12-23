@@ -64,17 +64,6 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
   const $ = (id) => document.getElementById(id);
   const euro = (v) => `€${v}`;
   let refreshed = false;
-  function countVersion(from, to) {
-    const el = $("life-version");
-    if (reduceMotion) { el.textContent = `v${to}`; return; }
-    const start = performance.now(), dur = 900;
-    const tick = (now) => {
-      const p = Math.min(1, (now - start) / dur);
-      el.textContent = `v${Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)))}`;
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
   function render() {
     const status = $("life-status");
     $("life-sku").textContent = d.product.sku;
@@ -91,7 +80,8 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
       $("life-new-sku").textContent = d.successor.sku;
       $("life-new-name").textContent = d.successor.name;
       $("life-new-price").textContent = euro(d.successor.price);
-      $("life-digest").textContent = `${d.counts.deprecations} deprecated · ${d.counts.additions} added · mirror ${d.after.digest} ✓ in sync`;
+      $("life-version").textContent = "after the refresh";
+      $("life-digest").textContent = "change feed applied · agent mirror ✓ in sync";
       btn.textContent = "Reset";
     } else {
       status.textContent = "active";
@@ -100,14 +90,13 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
       $("life-old").classList.remove("is-old");
       $("life-arrow").hidden = true;
       $("life-new").hidden = true;
-      $("life-version").textContent = `v${d.before.version}`;
-      $("life-digest").textContent = `mirror digest ${d.before.digest} ✓ in sync`;
+      $("life-version").textContent = "before the refresh";
+      $("life-digest").textContent = "agent mirror ✓ in sync";
       btn.textContent = "Run the seasonal refresh";
     }
   }
   btn.addEventListener("click", () => {
     refreshed = !refreshed;
-    if (refreshed) countVersion(d.before.version, d.after.version);
     render();
   });
   render();
@@ -118,11 +107,12 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
   const canvas = document.getElementById("hero-canvas");
   if (!canvas || !canvas.getContext) return;
   const ctx = canvas.getContext("2d");
-  const ACCENT = [255, 106, 61], MINT = [127, 224, 168], GOLD = [242, 212, 121], FG = [234, 241, 237];
+  // ash (Shiva) for the network, red (Parvati) for the agent and the flow of the purchase
+  const ACCENT = [232, 64, 64], ASH = [168, 157, 147], GOLD = [233, 196, 106], FG = [240, 235, 227];
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   // one purchase, per vendor: request out → response back
   const LABELS = [["tools/call", FG, false], ["402", ACCENT, true], ["pay", GOLD, false], ["token", GOLD, true],
-                  ["create_quote", FG, false], ["quote ✓", MINT, true], ["checkout", FG, false], ["receipt ✓", MINT, true]];
+                  ["create_quote", FG, false], ["quote ✓", FG, true], ["checkout", FG, false], ["receipt ✓", FG, true]];
   let W = 0, H = 0, dpr = 1, nodes = null, packets = [], running = false, last = 0, spawnAt = 0, seq = 0;
 
   function layout() {
@@ -178,7 +168,7 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
     }
     // registry link and the open slot: dashed
     ctx.setLineDash([3, 6]);
-    ctx.strokeStyle = rgba(MINT, 0.5); ctx.lineWidth = 1.2;
+    ctx.strokeStyle = rgba(ASH, 0.55); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(agent.x, agent.y); ctx.lineTo(registry.x, registry.y); ctx.stroke();
     const open = vendors.find((v) => !v.live);
     ctx.strokeStyle = rgba(FG, 0.18);
@@ -207,8 +197,8 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
       if (ring) { ctx.strokeStyle = ring; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 4, 0, Math.PI * 2); ctx.stroke(); }
     };
     dotNode(agent, rgba(ACCENT, 1), rgba(FG, 0.6));
-    dotNode(registry, rgba(MINT, 0.95));
-    for (const v of vendors) dotNode(v, v.live ? rgba(FG, 0.95) : rgba(FG, 0.25), v.live ? rgba(MINT, 0.6) : null);
+    dotNode(registry, rgba(FG, 0.95), rgba(ASH, 0.7));
+    for (const v of vendors) dotNode(v, v.live ? rgba(FG, 0.95) : rgba(FG, 0.25), v.live ? rgba(ASH, 0.6) : null);
     ctx.font = "500 12px 'JetBrains Mono', ui-monospace, monospace";
     const label = (n, color, dx = 14, dy = 4) => {
       ctx.fillStyle = color;
@@ -217,7 +207,7 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
       else ctx.fillText(n.label, n.x + dx, n.y + dy);
     };
     label(agent, rgba(FG, 0.85), 18, -14);
-    label(registry, rgba(MINT, 0.85));
+    label(registry, rgba(ASH, 0.95));
     for (const v of vendors) label(v, v.live ? rgba(FG, 0.75) : rgba(FG, 0.35));
   }
 
@@ -243,7 +233,7 @@ if (explorerRoot) mountExplorer(explorerRoot, exchanges);
   if (reduceMotion) {
     packets = [
       { vendor: 0, label: "402", color: ACCENT, u: 0.55, back: true },
-      { vendor: 1, label: "quote ✓", color: MINT, u: 0.45, back: false },
+      { vendor: 1, label: "quote ✓", color: FG, u: 0.45, back: true },
     ];
     draw(0);
   } else {

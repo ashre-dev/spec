@@ -22,7 +22,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
   <a class="brand" href="../index.html" aria-label="ASHRE home">
-    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="4.2"/><circle cx="16" cy="16" r="10" fill="none"/><circle cx="16" cy="6" r="2.4"/><circle cx="25" cy="21" r="2.4"/><circle cx="7" cy="21" r="2.4"/></svg>
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="ash" x="3" y="8.4" width="26" height="3.3" rx="1.65"/><rect class="ash" x="3" y="14.35" width="26" height="3.3" rx="1.65"/><rect class="ash" x="3" y="20.3" width="26" height="3.3" rx="1.65"/><circle class="bindu" cx="16" cy="16" r="4.4"/></svg>
     <span>ASH<b>RE</b></span><span class="brand-docs">Docs</span>
   </a>
   <span class="version-chip">v0.2</span>
@@ -427,10 +427,10 @@ uv run ashre conformance http://127.0.0.1:8202/mcp --pay \
     </p>
     <div class="cols-3">
       <div class="stat"><span class="stat-v">158</span><span class="stat-l">numbered requirements, IDs never reused</span></div>
-      <div class="stat"><span class="stat-v">92 / 0</span><span class="stat-l">pass / fail for each reference vendor (66 skipped)</span></div>
+      <div class="stat"><span class="stat-v">155 · 3</span><span class="stat-l">MUST and SHOULD requirements</span></div>
       <div class="stat"><span class="stat-v">5</span><span class="stat-l">test modes: passive, active, merchant, registry, buyer</span></div>
     </div>
-    <p class="small">Live reports: <a href="https://github.com/ashre-dev/spec/blob/main/planning/validation/conformance/kestrel-outdoor-live.md" target="_blank" rel="noopener">Kestrel Outdoor</a> · <a href="https://github.com/ashre-dev/spec/blob/main/planning/validation/conformance/voltline-components-live.md" target="_blank" rel="noopener">Voltline Components</a></p>
+    <p class="small">Run it against your own vendor endpoint with <code>uv run ashre conformance &lt;mcp_url&gt;</code>; add <code>--pay</code> for the active checks.</p>
   </section>
 
   <footer class="doc-foot">

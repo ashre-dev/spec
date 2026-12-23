@@ -1,8 +1,8 @@
-"""The public site (docs/) states figures about the protocol and the reference platform.
+"""The public site (docs/) states figures about the protocol, never about the demo vendors' data.
 
-These tests tie each published figure to its source of truth, so a change to the seed catalogs, the
-tool set, the conformance requirements or the recorded exchanges fails here instead of silently
-leaving ashre.dev wrong. They read the HTML and the generated ``docs/assets/exchanges.js``; they do
+These tests tie each published figure to its source of truth (the tool set, the conformance
+requirements, the payment methods) and keep demo-catalog measures off the pages, so ashre.dev stays
+right when the code or the seed data changes. The recorded exchanges are checked against the code too. They read the HTML and the generated ``docs/assets/exchanges.js``; they do
 not render the pages.
 """
 
@@ -44,28 +44,35 @@ def counts() -> dict[str, int]:
     return {v: len(load_catalog(v).products) for v in ("kestrel-outdoor", "voltline-components")}
 
 
-def test_demo_catalog_counts_match_the_seed_catalogs(counts):
-    """The SKU counts describe the two demo vendors only, and the page says so."""
-    kestrel, voltline = counts["kestrel-outdoor"], counts["voltline-components"]
-    assert f'data-count="{kestrel}"' in LANDING
-    assert f'data-count="{voltline}"' in LANDING
-    assert f"verified · {kestrel} SKUs" in LANDING and f"verified · {voltline} SKUs" in LANDING
+PAGES = {"landing": LANDING, "docs": DOCS_PAGE, "contact": (DOCS / "contact.html").read_text(encoding="utf-8")}
 
 
-def test_headline_numbers_do_not_depend_on_the_demo_vendors(counts):
-    """The stats band states protocol facts; catalog sizes appear only where they are labelled demo data."""
-    band = LANDING[LANDING.index('class="band-cream numbers"'):LANDING.index('id="flow"')]
-    for n in (*counts.values(), sum(counts.values())):
-        assert f'data-count="{n}"' not in band
+DEMO_UNITS = r"SKUs?|products?|famil(?:y|ies)|countries|deprecated|discontinued|added|price changes"
+
+
+def _catalog_sizes(counts: dict[str, int]) -> set[int]:
+    voltline = load_catalog("voltline-components")
+    plan = refresh_plan("voltline-components", voltline.products)
+    return {*counts.values(), sum(counts.values()), counts["voltline-components"] + len(plan.additions)}
+
+
+@pytest.mark.parametrize("page", sorted(PAGES))
+def test_pages_state_no_demo_measures(page, counts):
+    """The demo vendors are examples, not the network: no page quotes a measure of their data."""
+    text = re.sub(r"<(script|style)\b.*?</\1>", "", PAGES[page], flags=re.S)
+    text = re.sub(r"<[^>]+>", " ", text)  # visible text only (ignores SVG coordinates and attributes)
+    assert not re.search(rf"(?<![\w-])\d[\d,.]*\s*(?:·\s*)?(?:{DEMO_UNITS})\b", text), page
+    assert not re.search(r"\bv\d{3,}\b", text), page  # catalog versions such as v606
+    sizes = {n for n in _catalog_sizes(counts) if re.search(rf"(?<![\w.,€-]){n}(?![\w.,%])", text)}
+    assert not sizes, f"{page} quotes demo catalog sizes: {sorted(sizes)}"
+
+
+def test_headline_numbers_are_protocol_facts():
+    values = set(re.findall(r'data-count="(\d+)"', LANDING))
     methods = typing.get_args(PaymentMethod)
-    assert f'data-count="{len(methods)}"' in band and "card, UPI and bank transfer" in band
-    assert set(methods) == {"card", "upi", "bank_transfer"}
+    assert values == {"0", str(len(TOOL_NAMES)), str(len(REQUIREMENTS)), str(len(methods))}
+    assert set(methods) == {"card", "upi", "bank_transfer"} and "card, UPI and bank transfer" in LANDING
     assert "Two demo vendors ship with the spec" in LANDING and "not a live network" in LANDING
-
-
-def test_kestrel_family_count_on_the_landing_page():
-    families = {p.family for p in load_catalog("kestrel-outdoor").products}
-    assert f"SKUs · {len(families)} families" in LANDING
 
 
 def test_requirement_counts_match_the_conformance_catalog():
@@ -120,4 +127,4 @@ def test_lifecycle_demo_matches_the_seasonal_refresh_plan(exchanges, counts):
     op = next(d for d in plan.deprecations if d.sku == demo["product"]["sku"])
     assert op.replaced_by == demo["successor"]["sku"]
     # the static fallback in the HTML shows the same product before the refresh
-    assert demo["product"]["sku"] in LANDING and f"v{demo['before']['version']}" in LANDING
+    assert demo["product"]["sku"] in LANDING

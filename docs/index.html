@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ASHRE — Agent Shopping Registry</title>
   <meta name="description" content="An open registry and protocol on top of MCP: AI agents discover verified vendors, check every signature, pay vendors directly, and never buy without a human saying yes." />
-  <meta name="theme-color" content="#0C2A26" />
+  <meta name="theme-color" content="#171512" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -21,7 +21,7 @@
 <header class="site-header" id="site-header">
   <div class="wrap header-inner">
     <a class="brand" href="index.html" aria-label="ASHRE home">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="4.2"/><circle cx="16" cy="16" r="10" fill="none"/><circle cx="16" cy="6" r="2.4"/><circle cx="25" cy="21" r="2.4"/><circle cx="7" cy="21" r="2.4"/></svg>
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="ash" x="3" y="8.4" width="26" height="3.3" rx="1.65"/><rect class="ash" x="3" y="14.35" width="26" height="3.3" rx="1.65"/><rect class="ash" x="3" y="20.3" width="26" height="3.3" rx="1.65"/><circle class="bindu" cx="16" cy="16" r="4.4"/></svg>
       <span>ASH<b>RE</b></span>
     </a>
     <nav class="main-nav" aria-label="Main">
@@ -137,9 +137,9 @@
             <rect class="ink draw" data-s="3" x="40"  y="210" width="180" height="76" rx="6"/>
             <rect class="ink draw" data-s="3" x="740" y="210" width="180" height="76" rx="6"/>
             <text class="ink hand t-md" data-s="3" x="130" y="245">Kestrel Outdoor</text>
-            <text class="grn hand t-sm" data-s="3" x="130" y="270">✓ verified · 121 SKUs</text>
+            <text class="grn hand t-sm" data-s="3" x="130" y="270">✓ verified</text>
             <text class="ink hand t-md" data-s="3" x="830" y="245">Voltline Components</text>
-            <text class="grn hand t-sm" data-s="3" x="830" y="270">✓ verified · 606 SKUs</text>
+            <text class="grn hand t-sm" data-s="3" x="830" y="270">✓ verified</text>
 
             <path class="ink draw" data-s="4" d="M385 96 C 320 140 200 150 130 202"/>
             <path class="ink draw head" data-s="4" d="M124 194 L130 208 L138 197"/>
@@ -269,7 +269,7 @@
     <div class="life-demo reveal" id="life-demo" aria-live="polite">
       <div class="life-head">
         <span class="life-vendor">Voltline Components</span>
-        <span class="life-version">catalog <b id="life-version">v606</b></span>
+        <span class="life-version" id="life-version">before the refresh</span>
       </div>
       <div class="life-card" id="life-old">
         <div class="life-sku mono" id="life-sku">VLT-PB-20000-PD45</div>
@@ -284,7 +284,7 @@
         <div class="life-row"><span class="tag tag-active">active</span><span class="life-price" id="life-new-price">€49.90</span></div>
       </div>
       <div class="life-foot">
-        <span class="mono life-digest" id="life-digest">mirror digest sha256:4b5d17b1… ✓ in sync</span>
+        <span class="mono life-digest" id="life-digest">agent mirror ✓ in sync</span>
         <button type="button" class="pill pill-ink" id="life-run">Run the seasonal refresh</button>
       </div>
     </div>
@@ -314,21 +314,20 @@
     <p class="eyebrow reveal">Demo vendors</p>
     <h2 id="vendors-title" class="section-title reveal">Two demo vendors ship with the spec<span class="dot">.</span></h2>
     <p class="section-lede reveal">
-      Sample catalogs that the test suite and the local stack run against, sized like real shops so the
-      protocol is exercised at a realistic scale. They are demo data, not a live network.
+      Sample shops that the test suite and the local stack run against, so every part of the protocol
+      (paid access, signed quotes, checkout, catalog changes) is exercised end to end. They are demo data,
+      not a live network.
     </p>
     <div class="vendor-grid">
       <article class="vendor reveal">
         <p class="vendor-kicker mono">Medium-size retailer · Finland</p>
         <h3>Kestrel Outdoor Co.</h3>
-        <p class="vendor-big"><span data-count="121">121</span><small>SKUs · 44 families</small></p>
         <p>Rain jackets, boots, tents, sleeping bags. Ships to the Nordics, the Baltics, Germany, the Netherlands and Poland. Card, UPI or bank transfer.</p>
       </article>
       <article class="vendor reveal">
         <p class="vendor-kicker mono">Electronics distributor · Europe</p>
         <h3>Voltline Components</h3>
-        <p class="vendor-big"><span data-count="606">606</span><small>SKUs · volume pricing</small></p>
-        <p>Resistors to dev boards, 5% off from 10 units and 12% from 100. Ships to 15 countries. Card or bank transfer.</p>
+        <p>Resistors to dev boards, with volume pricing on bulk orders. Ships across Europe. Card or bank transfer.</p>
       </article>
       <article class="vendor vendor-run reveal">
         <p class="vendor-kicker mono">Run it yourself</p>
@@ -336,8 +335,8 @@
         <div class="term" role="group" aria-label="Commands">
           <button type="button" class="term-copy" data-copy="uv run ashre up">Copy</button>
 <pre><span class="term-p">$</span> uv run ashre up
-<span class="term-c"># registry, payments, both vendors, console</span>
-<span class="term-p">$</span> uv run ashre shop "rain jacket" --ships-to FI
+<span class="term-c"># the whole network + console</span>
+<span class="term-p">$</span> uv run ashre shop "rain jacket"
 <span class="term-p">$</span> uv run ashre conformance &lt;mcp_url&gt;</pre>
         </div>
       </article>
