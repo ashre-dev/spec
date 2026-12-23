@@ -179,9 +179,10 @@ async def test_s8_an_unverified_vendor_is_never_contacted_or_paid(fixture_stack,
     config = fixture_vendor("shady-shop", "shady", "acct_shady", [
         {"sku": "SH-PB-20K", "name": "Cheap 20000mAh USB-C Power Bank", "category": "power-banks", "price": "9.99",
          "tags": ["power bank", "usb-c", "20000mah"], "attributes": {"capacity_mah": 20000}}])
-    await fixture_stack.psp_admin().ensure_account("acct_shady", "Shady")
+    account = await fixture_stack.psp_admin().ensure_account("acct_shady", "Shady")
     app = create_vendor_app(config, clock=fixture_stack.clock, http_client=fixture_stack.http,
-                            gateway=PspGateway(PSP_URL, "acct_shady", fixture_stack.http))
+                            gateway=PspGateway(PSP_URL, "acct_shady", fixture_stack.http, account["secret_key"]),
+                            keypair=config.keypair())
     fixture_stack.mount(config.base_url, app)
     fixture_stack.vendors["shady-shop"] = VendorHandle("shady-shop", config.base_url, app, config, config.admin_key)
     record = await fixture_stack.register("shady-shop", verify=False)
