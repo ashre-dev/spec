@@ -52,8 +52,9 @@ class Env:
 
 @pytest.fixture
 async def env(clock):
+    """Registry on ``*.test`` hosts: private URLs allowed (dev mode), dev keys refused (fakes use test keys)."""
     http, transport = routed_client()
-    app = create_registry_app(clock=clock, http_client=http)
+    app = create_registry_app(clock=clock, http_client=http, allow_private_urls=True)
     transport.mount(REGISTRY, app)
     yield Env(http=http, transport=transport, app=app, clock=clock)
     await http.aclose()

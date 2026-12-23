@@ -167,13 +167,13 @@ async def test_registry_state_persists_in_sqlite_file(tmp_path, clock, kestrel):
 
     db = str(tmp_path / "var" / "registry.db")
     http, transport = routed_client({kestrel.origin: kestrel.app})
-    app = create_registry_app(db, clock=clock, http_client=http)
+    app = create_registry_app(db, clock=clock, http_client=http, allow_private_urls=True)
     transport.mount("http://reg.test", app)
     await http.post("http://reg.test/v2/vendors", json=kestrel.manifest())
     assert (await http.post("http://reg.test/v2/vendors/kestrel-outdoor/verify")).status_code == 200
     app.state.store.close()
 
-    reopened = create_registry_app(db, clock=clock, http_client=http)
+    reopened = create_registry_app(db, clock=clock, http_client=http, allow_private_urls=True)
     transport.mount("http://reg.test", reopened)
     rec = (await http.get("http://reg.test/v2/vendors/kestrel-outdoor")).json()
     assert rec["status"] == "verified" and rec["catalog"]["product_count"] == 120

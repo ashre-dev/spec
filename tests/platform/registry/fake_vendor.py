@@ -61,6 +61,7 @@ class FakeVendor:
         self.signed_at_offset = 0.0
         self.sign_challenge = True
         self.mcp_status: int | None = None
+        self.after_well_known: Any = None  # callable run after serving the well-known file (e.g. "restart")
         self.nonces: list[str] = []
         self.audiences: list[str | None] = []
         self.app = self._build()
@@ -96,9 +97,13 @@ class FakeVendor:
 
     def rotate_key(self, label: str = "rotated") -> KeyPair:
         """The vendor switches keys on its origin (registry still holds the old one)."""
-        self.key = test_keypair(self.vendor_id, label)
-        self.signing_key = self.key
-        return self.key
+        return self.use_key(test_keypair(self.vendor_id, label))
+
+    def use_key(self, key: KeyPair) -> KeyPair:
+        """Publish and sign with ``key`` from now on."""
+        self.key = key
+        self.signing_key = key
+        return key
 
     def _build(self) -> FastAPI:
         server = McpServer(name=self.vendor_id, version="0.2.0",
@@ -123,6 +128,8 @@ class FakeVendor:
 
         @app.get("/.well-known/ashre.json")
         async def well_known() -> Response:
+            if self.after_well_known is not None:
+                self.after_well_known()
             if self.well_known_raw is not None:
                 return Response(self.well_known_raw, media_type="application/json", status_code=self.well_known_status)
             body = self.manifest(**self.well_known_patch)
