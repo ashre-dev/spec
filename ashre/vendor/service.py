@@ -29,9 +29,11 @@ Trust rules implemented here (PLAN §2.3, §4.9, §4.13):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -43,7 +45,7 @@ from ..netpolicy import UnsafeUrl, check_outbound_url
 from ..payments.base import PaymentGateway, verify_intent
 from ..protocol import money
 from ..protocol.canonical import canonical_json, sha256_hex
-from ..protocol.clock import Clock, utc_iso
+from ..protocol.clock import Clock, parse_iso, utc_iso
 from ..protocol.crypto import KeyPair, b64url_decode, b64url_encode
 from ..protocol.errors import AshreError, ErrorCode
 from ..protocol.ids import new_id, new_token
@@ -183,6 +185,10 @@ class LazyPspGateway:
     async def refund(self, payment_reference: str) -> PaymentIntent:
         return await self._gateway().refund(payment_reference)
 
+    async def list_payments(self, *, purpose: str | None = None, limit: int = 200) -> list[PaymentIntent]:
+        """``PaymentLister`` passthrough (used to sweep unclaimed order payments, PLAN §4.13.19)."""
+        return await self._gateway().list_payments(purpose=purpose, limit=limit)
+
 
 def default_gateway(config: VendorConfig, http_client: httpx.AsyncClient | None) -> PaymentGateway:
     """The gateway used when none is injected: the PSP from ``config.payment.psp_url``, if any.
@@ -239,9 +245,10 @@ class VendorService:
         self.gateway = gateway
         self._http = http_client
         self.url_resolver = url_resolver
-        self._order_token_key = hmac.new(b64url_decode(keypair.seed_b64), b"ashre-order-token-v1",
-                                         hashlib.sha256).digest()
         self.store = VendorStore(config.db_path)
+        self._order_token_key = self._load_order_token_key()
+        self._last_maintenance: datetime | None = None
+        self._maintenance_failures = 0
         self.catalog = Catalog(config, self.store, clock)
         if config.seed_products and self.catalog.product_count() == 0:
             self.catalog.seed(config.seed_products)
@@ -249,6 +256,19 @@ class VendorService:
     def close(self) -> None:
         """Release the database connection."""
         self.store.close()
+
+    def _load_order_token_key(self) -> bytes:
+        """The order-token MAC key: ``config.order_token_secret``, else a random secret created once and kept
+        in the store. Independent of the signing key, so neither dev keys nor key rotation affect it (R2-07)."""
+        if self.config.order_token_secret is not None:
+            return b64url_decode(self.config.order_token_secret.get_secret_value())
+        with self.store.lock:
+            with self.store.tx():
+                stored = self.store.meta_get("order_token_secret")
+                if stored is None:
+                    stored = b64url_encode(secrets.token_bytes(32))
+                    self.store.meta_set("order_token_secret", stored)
+        return b64url_decode(stored)
 
     # ================================================================= identity & discovery
 
@@ -505,6 +525,7 @@ class VendorService:
                     raise AshreError(ErrorCode.RATE_LIMITED,
                                      f"at most {cap} held reservations per payer; check out or let one expire",
                                      {"max_held_reservations": cap})
+                self._check_product_hold_cap(lines, ctx, now)
                 units = sum(int(ln["quantity"]) for ln in lines)
                 held_units = self.store.held_units_by(payer_id, now.timestamp())
                 unit_cap = self.config.max_held_units_per_payer
@@ -527,8 +548,27 @@ class VendorService:
                 res = {"reservation_id": new_id("rsv"), "quote_id": quote_id, "status": ReservationStatus.HELD.value,
                        "expires_at": utc_iso(expires),
                        "lines": [{"sku": ln["sku"], "quantity": ln["quantity"]} for ln in lines]}
-                self.store.reservation_insert(res, payer_id, expires.timestamp(), utc_iso(now))
+                self.store.reservation_insert(res, payer_id, expires.timestamp(), utc_iso(now),
+                                              token_hash=ctx.token_hash)
                 return Reservation.model_validate(res)
+
+    def _check_product_hold_cap(self, lines: list[dict[str, Any]], ctx: AccessContext, now: datetime) -> None:
+        """One token may hold at most ``max(floor, share × stock)`` units of a product (R2-09), so a single
+        cheap access token cannot lock a product's whole stock."""
+        cfg = self.config
+        held = self.store.held_units_by_token(ctx.token_hash, now.timestamp())
+        over = []
+        for line in lines:
+            row = self.store.product_get(line["sku"])
+            stock = int(row["stock"]) if row else 0
+            cap = max(cfg.held_units_floor_per_product, int(stock * cfg.max_held_share_per_product))
+            if held.get(line["sku"], 0) + int(line["quantity"]) > cap:
+                over.append({"sku": line["sku"], "requested": line["quantity"], "held": held.get(line["sku"], 0),
+                             "max_held": cap})
+        if over:
+            raise AshreError(ErrorCode.RATE_LIMITED,
+                             "a reservation may not hold this much of a product; check out without reserving or "
+                             "reserve less", {"lines": over})
 
     def _reservation_model(self, row: dict[str, Any]) -> Reservation:
         status = row["status"]
@@ -545,23 +585,20 @@ class VendorService:
                              {"reservation_id": reservation_id})
         return self._reservation_model(row)
 
-    def _check_reservation(self, reservation_id: str, quote_id: str, payer_id: str, now: datetime) -> dict[str, Any]:
+    def _find_reservation(self, reservation_id: str, quote_id: str, payer_id: str) -> dict[str, Any]:
+        """The reservation named at checkout: it must exist and belong to this quote and payer. Whether it
+        is still held is decided after the payment verified (PLAN §4.13.18)."""
         row = self.store.reservation_get(reservation_id)
         if row is None or row["payer_id"] != payer_id or row["quote_id"] != quote_id:
             raise AshreError(ErrorCode.RESERVATION_NOT_FOUND, f"no reservation {reservation_id} for quote {quote_id}",
                              {"reservation_id": reservation_id, "quote_id": quote_id})
-        if row["status"] != ReservationStatus.HELD.value or row["expires_ts"] <= now.timestamp():
-            raise AshreError(ErrorCode.RESERVATION_EXPIRED,
-                             f"reservation {reservation_id} is no longer held; reserve again or check out without it",
-                             {"reservation_id": reservation_id, "status": row["status"],
-                              "expires_at": row["expires_at"]})
         return row
 
     # ================================================================= checkout & orders
 
     def order_token_for(self, order_id: str) -> str:
-        """The order's secret capability: HMAC of the order id under a key derived from the signing seed
-        (32 bytes, URL-safe base64). Nothing secret is stored, and idempotent replays return the same token."""
+        """The order's secret capability: HMAC-SHA256 of the order id under the order-token secret (32 bytes,
+        URL-safe base64). The secret is not the signing key; idempotent replays return the same token."""
         return b64url_encode(hmac.new(self._order_token_key, order_id.encode("utf-8"), hashlib.sha256).digest())
 
     def _with_token(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -574,10 +611,9 @@ class VendorService:
         prior = self.store.idem_get(ctx.payer_id, key)
         if prior is None:
             return None
-        if prior["request_hash"] != request_hash:
+        if prior["request_hash"] != request_hash:  # no order id in the details (R2-17)
             raise AshreError(ErrorCode.IDEMPOTENCY_CONFLICT,
-                             "idempotency_key was already used with a different request",
-                             {"idempotency_key": key, "order_id": prior["order_id"]})
+                             "idempotency_key was already used with a different request", {"idempotency_key": key})
         order = self.store.order_get(prior["order_id"])
         if order is None:
             return None
@@ -598,19 +634,36 @@ class VendorService:
         )
         return self.keypair.sign(receipt.model_dump(mode="json"))
 
+    async def vet_callback_url(self, url: str) -> str | None:
+        """Why ``url`` may not receive callbacks, or ``None`` when it may. DNS is resolved off the event
+        loop with a short deadline (R2-11). Residual risk: the address is not pinned, so a name that changes
+        between this check and the connection (DNS rebinding) is only caught by the next check."""
+        try:
+            await asyncio.wait_for(asyncio.to_thread(check_callback_url, url,
+                                                     allow_private=self.config.allow_private_callbacks,
+                                                     resolver=self.url_resolver),
+                                   timeout=self.config.callback_timeout_seconds)
+        except AshreError as exc:
+            return exc.message
+        except TimeoutError:
+            return "callback_url refused: host name resolution timed out"
+        return None
+
     async def checkout(self, p: CheckoutParams, caller: Caller) -> dict[str, Any]:
         """Place the order for a quote, paid by a verified order payment (PLAN §4.13).
 
         Idempotent per (payer, ``idempotency_key``). The quote must have been created with the calling
         access token. Honours locked prices until the quote expires, and beyond that while a held
-        reservation exists. A ``processing`` payment (bank transfer) yields ``pending_payment`` without
-        a receipt; ``order_status`` confirms it once settled. Valid payments refused for a vendor-side
+        reservation exists. A paid checkout never fails on side issues (rule 18): an unsafe
+        ``callback_url`` is dropped (the order reports ``callback: {status: "refused", reason}``), and an
+        expired reservation falls back to the no-reservation path. A ``processing`` payment (bank
+        transfer) yields ``pending_payment`` without a receipt. Valid payments refused for a vendor-side
         reason, and ``payment_invalid`` payments of the caller's own quotes, are claimed and refunded
         (``details.refunded``; ``details.refund_on_settle`` for processing payments).
         """
         ctx = as_access(caller)
         cfg = self.config
-        await self._sweep_refunds_if_due()
+        await self.maybe_maintenance()
         request_hash = sha256_hex(canonical_json(p.model_dump(mode="json")))
         replay = self._replay(ctx, p.idempotency_key, request_hash)
         if replay is not None:
@@ -622,10 +675,8 @@ class VendorService:
             raise AshreError(ErrorCode.SHIPS_TO_UNSUPPORTED,
                              f"shipping country {p.shipping.country} differs from the quote's {quote['ships_to']}",
                              {"shipping_country": p.shipping.country, "quote_ships_to": quote["ships_to"]})
-        if p.callback_url:
-            check_callback_url(p.callback_url, allow_private=cfg.allow_private_callbacks, resolver=self.url_resolver)
         if p.reservation_id:
-            self._check_reservation(p.reservation_id, p.quote_id, ctx.payer_id, self.clock.now())
+            self._find_reservation(p.reservation_id, p.quote_id, ctx.payer_id)
 
         self._ensure_unused(p.payment_reference)
         intent = await self._retrieve_payment(p.payment_reference)
@@ -637,8 +688,12 @@ class VendorService:
             if exc.code == ErrorCode.PAYMENT_INVALID and self._refundable_invalid(intent, ctx):
                 raise await self._claim_and_refund(exc, intent, reason="payment_invalid", ref_id=p.quote_id) from None
             raise
+        callback = None
+        if p.callback_url:
+            refused = await self.vet_callback_url(p.callback_url)
+            callback = {"status": "refused", "reason": refused} if refused else {"status": "accepted"}
         try:
-            return self._place_order(p, ctx, quote_row, intent, request_hash)
+            return self._place_order(p, ctx, quote_row, intent, request_hash, callback)
         except AshreError as exc:
             if exc.code in REFUND_ON:
                 raise await self._claim_and_refund(exc, intent, reason=f"checkout_rejected:{exc.code}",
@@ -646,8 +701,12 @@ class VendorService:
             raise
 
     def _place_order(self, p: CheckoutParams, ctx: AccessContext, quote_row: dict[str, Any], intent: PaymentIntent,
-                     request_hash: str) -> dict[str, Any]:
-        """Atomically re-check, commit stock and create the order (one ``BEGIN IMMEDIATE`` transaction)."""
+                     request_hash: str, callback: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Atomically re-check, commit stock and create the order (one ``BEGIN IMMEDIATE`` transaction).
+
+        A held, unexpired reservation honours the quote. Without one (none given, or it lapsed) the order
+        needs an unexpired quote, purchasable lines and enough available stock right now.
+        """
         cfg = self.config
         payer_id = ctx.payer_id
         quote = quote_row["body"]
@@ -661,14 +720,19 @@ class VendorService:
                 prior = self.store.order_for_quote(p.quote_id)
                 if prior is not None:
                     raise AshreError(ErrorCode.CONFLICT, f"quote {p.quote_id} was already ordered",
-                                     {"quote_id": p.quote_id, "order_id": prior["order_id"]})
+                                     {"quote_id": p.quote_id})
                 now = self.clock.now()
+                held = None
                 if p.reservation_id:
+                    row = self._find_reservation(p.reservation_id, p.quote_id, payer_id)
+                    if row["status"] == ReservationStatus.HELD.value and row["expires_ts"] > now.timestamp():
+                        held = row
+                if held is not None:
                     # A held reservation honours its quote: no expiry or lifecycle re-check (§4.13.3).
-                    self._check_reservation(p.reservation_id, p.quote_id, payer_id, now)
-                    self.store.reservation_set_status(p.reservation_id, ReservationStatus.CONSUMED.value)
+                    self.store.reservation_set_status(held["reservation_id"], ReservationStatus.CONSUMED.value)
                     holds: dict[str, int] = {}
                 else:
+                    # No (or a lapsed) reservation: the no-reservation path at current availability (rule 18).
                     self._ensure_quote_live(quote_row, now)
                     self._ensure_lines_purchasable(lines, now)
                     holds = self.store.active_holds(now.timestamp())
@@ -697,15 +761,18 @@ class VendorService:
                                                  note=None if settled else "awaiting payment settlement")],
                 ).model_dump(mode="json")
                 order.pop("order_token", None)  # derived on demand, never stored (R1-28)
+                if callback is not None:
+                    order["callback"] = callback
                 if settled:
                     order["receipt"] = self._receipt(order, at)
-                self.store.order_insert(order, p.callback_url)
+                accepted_url = p.callback_url if callback and callback["status"] == "accepted" else None
+                self.store.order_insert(order, accepted_url)
                 self.store.redeemed_insert(p.payment_reference, "order", at, order["order_id"])
                 self.store.idem_insert(payer_id, p.idempotency_key, request_hash, order["order_id"], at)
             self.catalog.refresh(ln["sku"] for ln in lines)
         return self._with_token(order)
 
-    # ================================================================= refunds (PLAN §4.13.13)
+    # ================================================================= refunds (PLAN §4.13.13, .19)
 
     def _refundable_invalid(self, intent: PaymentIntent, ctx: AccessContext) -> bool:
         """A ``payment_invalid`` payment the vendor refunds: destined to its own account, naming this
@@ -723,23 +790,29 @@ class VendorService:
         return (quote is not None and quote["payer_id"] == ctx.payer_id and quote.get("token_hash") is not None
                 and hmac.compare_digest(quote["token_hash"], ctx.token_hash))
 
+    def _claim(self, intent: PaymentIntent, reason: str, ref_id: str | None) -> bool:
+        """Atomically claim a payment for refunding (single-use table) and record the refund obligation."""
+        at = utc_iso(self.clock.now())
+        processing = intent.status == PaymentIntentStatus.PROCESSING
+        with self.store.lock:
+            with self.store.tx():
+                if not self.store.redeemed_claim(intent.id, "refund", at, ref_id):
+                    return False
+                self.store.refund_insert(intent.id, reason, ref_id, "on_settle" if processing else "refunding", at)
+        return True
+
     async def _claim_and_refund(self, exc: AshreError, intent: PaymentIntent, *, reason: str,
                                 ref_id: str | None) -> AshreError:
         """Claim the payment in the single-use table, then refund it (or schedule the refund for when a
         processing payment settles). A failed claim means another request used the payment: nothing is
         refunded and the answer is ``payment_reused``. Returns the error to raise."""
         ref = intent.id
-        at = utc_iso(self.clock.now())
-        processing = intent.status == PaymentIntentStatus.PROCESSING
-        with self.store.lock:
-            with self.store.tx():
-                if not self.store.redeemed_claim(ref, "refund", at, ref_id):
-                    used = self.store.redeemed_get(ref) or {}
-                    return AshreError(ErrorCode.PAYMENT_REUSED, f"payment {ref} was already used",
-                                      {"payment_reference": ref, "used_for": used.get("purpose")})
-                self.store.refund_insert(ref, reason, ref_id, "on_settle" if processing else "refunding", at)
+        if not self._claim(intent, reason, ref_id):
+            used = self.store.redeemed_get(ref) or {}
+            return AshreError(ErrorCode.PAYMENT_REUSED, f"payment {ref} was already used",
+                              {"payment_reference": ref, "used_for": used.get("purpose")})
         details = {**exc.details, "payment_reference": ref}
-        if processing:
+        if intent.status == PaymentIntentStatus.PROCESSING:
             details.update(refunded=False, refund_pending=True, refund_on_settle=True)
             return AshreError(exc.code, exc.message + "; the payment will be refunded when it settles", details)
         details.update(await self._execute_refund(ref))
@@ -747,37 +820,45 @@ class VendorService:
                   else "; the refund is pending and will be retried")
         return AshreError(exc.code, exc.message + suffix, details)
 
+    def _backoff(self, attempts: int) -> str:
+        """Next attempt time: 60 s × 2^attempts, at most one hour (R2-10)."""
+        delay = min(60 * (2 ** max(0, attempts)), 3600)
+        return utc_iso(self.clock.now() + timedelta(seconds=delay))
+
     async def _execute_refund(self, payment_reference: str) -> dict[str, Any]:
         """Refund a claimed payment through the gateway and record the outcome. Never raises."""
         try:
             await self.gateway.refund(payment_reference)
-        except Exception as exc:  # PSP unavailable, or still processing: keep it due, retry later
+        except Exception as exc:  # PSP unavailable, or still processing: keep it due, retry with backoff
             message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
             log.warning("refund of %s failed: %s", payment_reference, message)
-            self.store.refund_update(payment_reference, "pending", utc_iso(self.clock.now()), message)
+            row = self.store.refund_get(payment_reference) or {}
+            self.store.refund_defer(payment_reference, "pending", utc_iso(self.clock.now()),
+                                    self._backoff(int(row.get("attempts") or 0)), message)
             return {"refunded": False, "refund_pending": True, "refund_error": message}
         self.store.refund_update(payment_reference, "refunded", utc_iso(self.clock.now()))
         return {"refunded": True}
 
-    async def process_refunds(self, limit: int = 100) -> dict[str, Any]:
-        """Act on due refunds: refund settled payments, keep waiting on processing ones, and close those
-        whose payment failed (no money moved). Used lazily and by ``POST /admin/maintenance/refunds``."""
+    async def process_refunds(self, limit: int = 100, *, respect_backoff: bool = False) -> dict[str, Any]:
+        """Act on due refunds: refund settled payments, keep waiting on processing ones (with backoff), and
+        close those whose payment failed (no money moved). The admin endpoint ignores backoff."""
         out: dict[str, list[str]] = {"refunded": [], "waiting": [], "void": [], "failed": []}
-        for row in self.store.refunds_due(limit, self._stale_refund_cutoff()):
+        now_iso = utc_iso(self.clock.now()) if respect_backoff else None
+        for row in self.store.refunds_due(limit, self._stale_refund_cutoff(), now_iso):
             ref = row["payment_reference"]
             now = utc_iso(self.clock.now())
             try:
                 intent = await self.gateway.retrieve(ref)
             except Exception as exc:
                 message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
-                self.store.refund_update(ref, row["status"], now, message)
+                self.store.refund_defer(ref, row["status"], now, self._backoff(int(row.get("attempts") or 0)), message)
                 out["failed"].append(ref)
                 continue
             if intent.status == PaymentIntentStatus.SUCCEEDED:
                 outcome = await self._execute_refund(ref)
                 out["refunded" if outcome["refunded"] else "failed"].append(ref)
             elif intent.status == PaymentIntentStatus.PROCESSING:
-                self.store.refund_update(ref, "on_settle", now)
+                self.store.refund_defer(ref, "on_settle", now, self._backoff(int(row.get("attempts") or 0)))
                 out["waiting"].append(ref)
             elif intent.status == PaymentIntentStatus.REFUNDED:
                 self.store.refund_update(ref, "refunded", now)
@@ -787,16 +868,61 @@ class VendorService:
                 out["void"].append(ref)
         return {**out, "due": self.store.refunds_due_count(self._stale_refund_cutoff())}
 
+    async def sweep_unclaimed_payments(self, limit: int = 200) -> dict[str, Any]:
+        """Refund order payments nobody claimed (PLAN §4.13.19): succeeded, ``purpose=order``, naming this
+        vendor, to this account, not used by any order, and past their quote's expiry plus the reservation
+        TTL (the longest a held reservation can still honour it). Each is claimed before it is refunded, so a
+        late checkout and the sweep can never both use one payment. Needs a ``PaymentLister`` gateway."""
+        lister = getattr(self.gateway, "list_payments", None)
+        if lister is None:
+            return {"supported": False, "refunded": [], "skipped": 0}
+        cfg = self.config
+        now = self.clock.now()
+        grace = timedelta(seconds=cfg.policies.reservation_ttl_seconds)
+        refunded: list[str] = []
+        skipped = 0
+        for intent in await lister(purpose="order", limit=limit):
+            md = intent.metadata or {}
+            if (intent.status != PaymentIntentStatus.SUCCEEDED or intent.destination != cfg.payment.account_id
+                    or md.get("vendor_id") != cfg.vendor_id or self.store.redeemed_get(intent.id) is not None):
+                continue
+            quote = self.store.quote_get(md.get("quote_id") or "")
+            if quote is not None:
+                deadline = parse_iso(quote["expires_at"]) + grace
+            else:  # names a quote this vendor never issued: give it the longest a real quote could have
+                deadline = parse_iso(intent.created_at) + timedelta(seconds=cfg.policies.quote_ttl_seconds) + grace
+            if now <= deadline:
+                skipped += 1
+                continue
+            if self._claim(intent, "unclaimed_payment", md.get("quote_id")):
+                if (await self._execute_refund(intent.id))["refunded"]:
+                    refunded.append(intent.id)
+        return {"supported": True, "refunded": refunded, "skipped": skipped}
+
+    async def maintenance(self, *, respect_backoff: bool = False, limit: int = 100) -> dict[str, Any]:
+        """Refund retries and the unclaimed-payment sweep (``POST /admin/maintenance/refunds``)."""
+        refunds = await self.process_refunds(limit, respect_backoff=respect_backoff)
+        sweep = await self.sweep_unclaimed_payments()
+        return {**refunds, "unclaimed": sweep}
+
+    async def maybe_maintenance(self) -> None:
+        """Lazy maintenance on buyer traffic: at most once per ``maintenance_interval_seconds``, backing off
+        exponentially after failures, small batches, never raising (R2-10)."""
+        now = self.clock.now()
+        interval = self.config.maintenance_interval_seconds * (2 ** min(self._maintenance_failures, 6))
+        if self._last_maintenance is not None and (now - self._last_maintenance).total_seconds() < interval:
+            return
+        self._last_maintenance = now
+        try:
+            await self.maintenance(respect_backoff=True, limit=5)
+            self._maintenance_failures = 0
+        except Exception:  # never let bookkeeping break a buyer call
+            self._maintenance_failures += 1
+            log.exception("lazy refund maintenance failed")
+
     def _stale_refund_cutoff(self) -> str:
         """In-flight (``refunding``) rows untouched for 5 minutes are retried by the sweep."""
         return utc_iso(self.clock.now() - timedelta(minutes=5))
-
-    async def _sweep_refunds_if_due(self) -> None:
-        if self.store.refunds_due_count(self._stale_refund_cutoff()):
-            try:
-                await self.process_refunds(limit=20)
-            except Exception:  # never let bookkeeping break a buyer call
-                log.exception("refund sweep failed")
 
     def _restore_stock(self, lines: list[dict[str, Any]]) -> None:
         for line in lines:
@@ -846,7 +972,7 @@ class VendorService:
         """The order, authorized by its secret ``order_token`` (constant-time compare).
 
         Unknown orders and wrong tokens are indistinguishable (``not_found``). Re-checks the
-        processor while ``pending_payment``, and processes due refunds.
+        processor while ``pending_payment``.
         """
         row = self.store.order_get(order_id)
         expected = ((row["body"].get("order_token") or self.order_token_for(order_id)) if row else "")
@@ -855,7 +981,7 @@ class VendorService:
         if row["status"] == OrderStatus.PENDING_PAYMENT.value:
             await self._recheck_payment(order_id)
             row = self.store.order_get(order_id) or row
-        await self._sweep_refunds_if_due()
+        await self.maybe_maintenance()
         return self._with_token(row["body"])
 
     # ================================================================= merchant operations
@@ -935,8 +1061,8 @@ class VendorService:
         return self._http
 
     async def _deliver_callback(self, order: dict[str, Any], url: str) -> dict[str, Any]:
-        """POST a signed ``OrderCallback`` (URL policy re-checked, no redirects, short timeout); record and
-        return the outcome.
+        """POST a signed ``OrderCallback`` (URL policy re-checked off the event loop, no redirects, short
+        timeout); record and return the outcome.
 
         ``sequence`` is the order's ``status_sequence`` for the change being reported: the checkout
         status is 1, so the first callback carries 2. Never raises.
@@ -949,20 +1075,18 @@ class VendorService:
                                  tracking_number=order.get("tracking_number"))
         body = self.keypair.sign(callback.model_dump(mode="json"))
         http_status: int | None = None
-        error: str | None = None
-        try:
-            check_callback_url(url, allow_private=self.config.allow_private_callbacks, resolver=self.url_resolver)
-            resp = await self._http_client().post(
-                url, json=body, timeout=self.config.callback_timeout_seconds, follow_redirects=False,
-                headers={"X-Ashre-Vendor": self.config.vendor_id, "X-Ashre-Event": callback.event},
-            )
-            http_status = resp.status_code
-            if not 200 <= resp.status_code < 300:
-                error = f"HTTP {resp.status_code}"
-        except AshreError as exc:
-            error = exc.message
-        except Exception as exc:  # unreachable receiver, timeout, bad URL, ...
-            error = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+        error: str | None = await self.vet_callback_url(url)
+        if error is None:
+            try:
+                resp = await self._http_client().post(
+                    url, json=body, timeout=self.config.callback_timeout_seconds, follow_redirects=False,
+                    headers={"X-Ashre-Vendor": self.config.vendor_id, "X-Ashre-Event": callback.event},
+                )
+                http_status = resp.status_code
+                if not 200 <= resp.status_code < 300:
+                    error = f"HTTP {resp.status_code}"
+            except Exception as exc:  # unreachable receiver, timeout, bad URL, ...
+                error = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
         delivered = error is None
         try:
             self.store.callback_insert(order["order_id"], url, order["status"], at, delivered, http_status, error)

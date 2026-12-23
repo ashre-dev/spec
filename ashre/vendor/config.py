@@ -71,6 +71,14 @@ class VendorConfig(BaseModel):
     max_held_reservations_per_payer: int = Field(default=5, ge=1, le=1000)
     max_held_units_per_payer: int = Field(default=1000, ge=1)
     """Units one payer may hold across its held reservations (R1-16)."""
+    max_held_share_per_product: float = Field(default=0.5, gt=0, le=1)
+    held_units_floor_per_product: int = Field(default=10, ge=1)
+    """One access token may hold at most ``max(floor, share × stock)`` units of a product (R2-09)."""
+    maintenance_interval_seconds: int = Field(default=60, ge=1)
+    """Refund retries and the unclaimed-payment sweep run at most this often outside the admin API (R2-10)."""
+    order_token_secret: SecretStr | None = None
+    """Key for order tokens (base64url, ``ORDER_TOKEN_SECRET``); a random secret persisted in the store when
+    absent. Never the signing key (R2-07)."""
     dev_mode: bool = False
     """Development mode: allows the derivable dev signing key and serves ``/docs`` (PLAN §4.13.15)."""
     psp_secret_key: SecretStr | None = None
@@ -149,6 +157,7 @@ class VendorConfig(BaseModel):
         allow_private_callbacks: bool = False,
         dev_mode: bool = False,
         psp_secret_key: str | None = None,
+        order_token_secret: str | None = None,
     ) -> "VendorConfig":
         """Build a config from ``ashre.seed.load_catalog(vendor_id)`` (profile + products).
 
@@ -184,4 +193,5 @@ class VendorConfig(BaseModel):
             allow_private_callbacks=allow_private_callbacks,
             dev_mode=dev_mode,
             psp_secret_key=psp_secret_key,
+            order_token_secret=order_token_secret,
         )

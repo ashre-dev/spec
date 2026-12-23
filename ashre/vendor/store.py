@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   reservation_id TEXT PRIMARY KEY,
   quote_id TEXT NOT NULL,
   payer_id TEXT NOT NULL,
+  token_hash TEXT,
   status TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   expires_ts REAL NOT NULL,
@@ -133,13 +134,18 @@ CREATE TABLE IF NOT EXISTS refunds (
   status TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  error TEXT
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT
 );
 CREATE INDEX IF NOT EXISTS refunds_by_status ON refunds(status);
 """
 
 _MIGRATIONS = (
     ("quotes", "token_hash", "ALTER TABLE quotes ADD COLUMN token_hash TEXT"),
+    ("reservations", "token_hash", "ALTER TABLE reservations ADD COLUMN token_hash TEXT"),
+    ("refunds", "attempts", "ALTER TABLE refunds ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"),
+    ("refunds", "next_attempt_at", "ALTER TABLE refunds ADD COLUMN next_attempt_at TEXT"),
 )
 """Columns added after v0.2 wave 1: ``(table, column, DDL)`` applied to older database files."""
 
@@ -377,19 +383,30 @@ class VendorStore:
             "VALUES (?, ?, ?, ?, ?, ?)", (payment_reference, reason, ref_id, status, at, at)) == 1
 
     def refund_update(self, payment_reference: str, status: str, at: str, error: str | None = None) -> None:
-        self._exec("UPDATE refunds SET status = ?, updated_at = ?, error = ? WHERE payment_reference = ?",
-                   (status, at, error, payment_reference))
+        self._exec("UPDATE refunds SET status = ?, updated_at = ?, error = ?, next_attempt_at = NULL "
+                   "WHERE payment_reference = ?", (status, at, error, payment_reference))
+
+    def refund_defer(self, payment_reference: str, status: str, at: str, next_attempt_at: str,
+                     error: str | None = None) -> int:
+        """Keep a refund due, but not before ``next_attempt_at`` (exponential backoff). Returns attempts so far."""
+        self._exec("UPDATE refunds SET status = ?, updated_at = ?, error = ?, attempts = attempts + 1, "
+                   "next_attempt_at = ? WHERE payment_reference = ?",
+                   (status, at, error, next_attempt_at, payment_reference))
+        row = self.refund_get(payment_reference)
+        return int(row["attempts"]) if row else 0
 
     def refund_get(self, payment_reference: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM refunds WHERE payment_reference = ?", (payment_reference,))
         return dict(row) if row else None
 
-    def refunds_due(self, limit: int = 100, stale_before: str = "") -> list[dict[str, Any]]:
-        """Due refunds, plus ``refunding`` rows last touched before ``stale_before`` (ISO timestamp)."""
+    def refunds_due(self, limit: int = 100, stale_before: str = "", now: str | None = None) -> list[dict[str, Any]]:
+        """Due refunds, plus ``refunding`` rows last touched before ``stale_before`` (ISO timestamp). With
+        ``now``, rows whose ``next_attempt_at`` is still in the future are left for later (backoff)."""
         marks = ", ".join("?" for _ in REFUND_DUE)
+        backoff, params = ("AND (next_attempt_at IS NULL OR next_attempt_at <= ?)", (now,)) if now else ("", ())
         return [dict(r) for r in self._all(
-            f"SELECT * FROM refunds WHERE status IN ({marks}) OR (status = 'refunding' AND updated_at < ?) "
-            "ORDER BY created_at, payment_reference LIMIT ?", (*REFUND_DUE, stale_before, int(limit)))]
+            f"SELECT * FROM refunds WHERE (status IN ({marks}) OR (status = 'refunding' AND updated_at < ?)) {backoff} "
+            "ORDER BY created_at, payment_reference LIMIT ?", (*REFUND_DUE, stale_before, *params, int(limit)))]
 
     def refunds_due_count(self, stale_before: str = "") -> int:
         marks = ", ".join("?" for _ in REFUND_DUE)
@@ -425,13 +442,14 @@ class VendorStore:
 
     # ----------------------------------------------------------------- reservations
 
-    def reservation_insert(self, res: dict[str, Any], payer_id: str, expires_ts: float, created_at: str) -> None:
+    def reservation_insert(self, res: dict[str, Any], payer_id: str, expires_ts: float, created_at: str,
+                           token_hash: str | None = None) -> None:
         with self.lock:
             self.conn.execute(
-                "INSERT INTO reservations (reservation_id, quote_id, payer_id, status, expires_at, expires_ts, lines_json, "
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (res["reservation_id"], res["quote_id"], payer_id, res["status"], res["expires_at"], expires_ts,
-                 _dumps(res["lines"]), created_at),
+                "INSERT INTO reservations (reservation_id, quote_id, payer_id, token_hash, status, expires_at, expires_ts, "
+                "lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (res["reservation_id"], res["quote_id"], payer_id, token_hash, res["status"], res["expires_at"],
+                 expires_ts, _dumps(res["lines"]), created_at),
             )
             self.conn.executemany(
                 "INSERT INTO reservation_lines (reservation_id, sku, quantity) VALUES (?, ?, ?)",
@@ -486,6 +504,14 @@ class VendorStore:
             "JOIN reservations r ON r.reservation_id = rl.reservation_id "
             "WHERE r.payer_id = ? AND r.status = 'held' AND r.expires_ts > ?", (payer_id, now_ts))
         return int(row["n"]) if row else 0
+
+    def held_units_by_token(self, token_hash: str, now_ts: float) -> dict[str, int]:
+        """Units held per SKU by one access token's held, unexpired reservations (R2-09 cap)."""
+        rows = self._all(
+            "SELECT rl.sku AS sku, SUM(rl.quantity) AS qty FROM reservation_lines rl "
+            "JOIN reservations r ON r.reservation_id = rl.reservation_id "
+            "WHERE r.token_hash = ? AND r.status = 'held' AND r.expires_ts > ? GROUP BY rl.sku", (token_hash, now_ts))
+        return {r["sku"]: int(r["qty"]) for r in rows}
 
     def held_reservations_for_sku(self, sku: str, now_ts: float) -> list[dict[str, Any]]:
         """Held, unexpired reservations holding ``sku``, newest first, with the held quantity."""

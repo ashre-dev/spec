@@ -237,7 +237,7 @@ def admin_router(service: VendorService) -> APIRouter:
 
     @r.post("/maintenance/refunds")
     async def refunds_sweep() -> dict[str, Any]:
-        return await service.process_refunds()
+        return await service.maintenance()
 
     @r.get("/refunds")
     async def refunds(status: str | None = Query(default=None, max_length=20)) -> dict[str, Any]:
