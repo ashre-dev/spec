@@ -12,7 +12,8 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 | M2 Vendor | `v0.2-m2-vendor` | a713560 | 910 / 222 | R1 running | Kestrel boots from seed (121 SKUs); search median ~0.4 ms at 600 SKUs |
 | M3 Payments | `v0.2-m3-payments` | 1354440 | 368 / 107 | R1 (wave 2) | PSP + Stripe pass shared payment contract |
 | M4 Registry | `v0.2-m4-registry` | 1354440 | 368 / 81 | R1 (wave 2) | Relay-attack tests, pending manifests |
-| M5 Buyer | | | | | |
+| M4.1 Security (R1) | `v0.2-m4.1-security-r1` | 535e8c2 | 1130 / ~120 | R1 fixed | 3 blockers + 12 majors closed; reviewer probes became regression tests |
+| M5 Buyer | `v0.2-m5-buyer` | 535e8c2 | 1130 / 268 | R1 fixed | BuyerAgent; 23 e2e tests on the real network |
 | M6 Console | | | | | |
 | M7 Lifecycle | | | | | |
 | M8 Hardening | | | | | |
@@ -22,16 +23,16 @@ Evidence for PLAN §10. Filled in as milestones land; final state recorded at M9
 
 | # | Scenario | In-process test | Live run | Evidence |
 |---|---|---|---|---|
-| S1 | Single-vendor purchase with verified receipt | | | |
-| S2 | Cross-vendor comparison | | | |
-| S3 | Large catalog + volume discount | | | |
-| S4 | Reorder follows deprecation successor | | | |
-| S5 | Discontinued → alternatives | | | |
+| S1 | Single-vendor purchase with verified receipt | ✅ `e2e/test_s1_single_vendor_purchase.py` (Kestrel rain jacket < €200 → FI) | M9 | receipt verified via registry key |
+| S2 | Cross-vendor comparison | ✅ `e2e/test_s2_cross_vendor.py` (Voltline €49.80 vs Kestrel €65.90; one vendor down) | M9 | |
+| S3 | Large catalog + volume discount | ✅ `e2e/test_s3_large_catalog.py` (100× 10 kΩ → 12 %, 10× → 5 %) | M9 | |
+| S4 | Reorder follows deprecation successor | ✅ `e2e/test_s4_reorder_successor.py` (real 2027-Q1 refresh; PD45 → G2; mirror digest equal) | M9 | |
+| S5 | Discontinued → alternatives | ✅ `e2e/test_s5_discontinued_alternatives.py` (Kestrel mat) | M9 | |
 | S6 | Mirror continuity at 600 SKUs | | | |
-| S7 | Price lock across a price change | | | |
-| S8 | Security abuse cases | | | |
+| S7 | Price lock across a price change | ✅ `e2e/test_s7_price_lock.py` | M9 | |
+| S8 | Security abuse cases | ✅ `e2e/test_s8_security.py` + R0/R1 regression tests | M9 | |
 | S9 | GUI over live A2A stack | | | |
-| S10 | Bank transfer pending → confirmed, signed callbacks | | | |
+| S10 | Bank transfer pending → confirmed, signed callbacks | ✅ `e2e/test_s10_async_payment_callback.py`; failed transfer → cancelled: `stack/test_inprocess_stack.py` | M9 | |
 
 ## Process log
 
