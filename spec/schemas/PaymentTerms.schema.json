@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/PaymentTerms.schema.json",
+  "additionalProperties": true,
+  "description": "Where and how buyers pay this vendor.",
+  "properties": {
+    "provider": {
+      "default": "ashre-pay-sim",
+      "title": "Provider",
+      "type": "string"
+    },
+    "account_id": {
+      "maxLength": 64,
+      "minLength": 3,
+      "title": "Account Id",
+      "type": "string"
+    },
+    "methods": {
+      "items": {
+        "enum": [
+          "card",
+          "upi",
+          "bank_transfer"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Methods",
+      "type": "array"
+    },
+    "psp_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Psp Url"
+    }
+  },
+  "required": [
+    "account_id"
+  ],
+  "title": "PaymentTerms",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

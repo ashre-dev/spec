@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/PaymentIntentCreate.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "amount_minor": {
+      "exclusiveMinimum": 0,
+      "title": "Amount Minor",
+      "type": "integer"
+    },
+    "currency": {
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ],
+      "title": "Currency",
+      "type": "string"
+    },
+    "destination": {
+      "maxLength": 64,
+      "minLength": 3,
+      "title": "Destination",
+      "type": "string"
+    },
+    "method": {
+      "default": "card",
+      "enum": [
+        "card",
+        "upi",
+        "bank_transfer"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "payer_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Payer Id",
+      "type": "string"
+    },
+    "metadata": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Metadata",
+      "type": "object"
+    },
+    "idempotency_key": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Idempotency Key"
+    }
+  },
+  "required": [
+    "amount_minor",
+    "currency",
+    "destination",
+    "payer_id"
+  ],
+  "title": "PaymentIntentCreate",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CreateQuoteParams.schema.json",
+  "$defs": {
+    "QuoteItem": {
+      "additionalProperties": false,
+      "properties": {
+        "sku": {
+          "pattern": "^[A-Z0-9][A-Z0-9-]{2,47}$",
+          "title": "Sku",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sku",
+        "quantity"
+      ],
+      "title": "QuoteItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/QuoteItem"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+    },
+    "ships_to": {
+      "pattern": "^[A-Z]{2}$",
+      "title": "Ships To",
+      "type": "string"
+    },
+    "buyer_ref": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Buyer Ref"
+    }
+  },
+  "required": [
+    "items",
+    "ships_to"
+  ],
+  "title": "CreateQuoteParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

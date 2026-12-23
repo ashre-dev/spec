@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ProductInput.schema.json",
+  "additionalProperties": false,
+  "description": "A product as authored by a merchant (admin API, CSV/JSON import, seed datasets).",
+  "properties": {
+    "sku": {
+      "pattern": "^[A-Z0-9][A-Z0-9-]{2,47}$",
+      "title": "Sku",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 4000,
+      "title": "Description",
+      "type": "string"
+    },
+    "category": {
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "title": "Category",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 30,
+      "title": "Tags",
+      "type": "array"
+    },
+    "brand": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Brand"
+    },
+    "price": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Price",
+      "type": "string"
+    },
+    "currency": {
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ],
+      "title": "Currency",
+      "type": "string"
+    },
+    "stock": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Stock",
+      "type": "integer"
+    },
+    "attributes": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "title": "Attributes",
+      "type": "object"
+    },
+    "ships_to": {
+      "anyOf": [
+        {
+          "items": {
+            "pattern": "^[A-Z]{2}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ships To"
+    },
+    "family": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Family"
+    }
+  },
+  "required": [
+    "sku",
+    "name",
+    "category",
+    "price",
+    "currency"
+  ],
+  "title": "ProductInput",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

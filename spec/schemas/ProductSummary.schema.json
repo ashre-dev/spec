@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ProductSummary.schema.json",
+  "$defs": {
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Compact search hit.",
+  "properties": {
+    "sku": {
+      "title": "Sku",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "category": {
+      "title": "Category",
+      "type": "string"
+    },
+    "brand": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Brand"
+    },
+    "price": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Price",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ProductStatus"
+    },
+    "in_stock": {
+      "title": "In Stock",
+      "type": "boolean"
+    },
+    "available": {
+      "title": "Available",
+      "type": "integer"
+    },
+    "replaced_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replaced By"
+    },
+    "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "attributes": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "title": "Attributes",
+      "type": "object"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Score"
+    }
+  },
+  "required": [
+    "sku",
+    "name",
+    "category",
+    "price",
+    "currency",
+    "status",
+    "in_stock",
+    "available"
+  ],
+  "title": "ProductSummary",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": false
+}

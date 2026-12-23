@@ -1,6 +1,6 @@
 [project]
 name = "ashre"
-version = "0.1.0"
+version = "0.2.0"
 description = "Agent Shopping Registry — open spec for agent-native commerce discovery"
 authors = [
     { name = "Chanukya Pekala", email = "chanukya.pekala@gmail.com" }
@@ -8,8 +8,11 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "anthropic>=0.86.0",
+    "cryptography>=43",
     "fastapi>=0.135.2",
     "httpx>=0.28.1",
+    "jsonschema>=4.23",
+    "pydantic>=2.9",
     "uvicorn>=0.42.0",
 ]
 
@@ -17,16 +20,23 @@ dependencies = [
 ashre-vendor = "src.vendor_server:main"
 ashre-agent = "src.agent:main"
 ashre-registry = "src.registry:main"
+ashre = "ashre.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src", "sdk"]
+packages = ["ashre", "src", "sdk"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "live: needs the running dev stack (set ASHRE_LIVE=1)",
+    "llm: calls the real Claude API (set ANTHROPIC_API_KEY)",
+    "e2e: full in-process stack scenarios",
+]
 
 [dependency-groups]
 dev = [

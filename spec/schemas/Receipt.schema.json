@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/Receipt.schema.json",
+  "$defs": {
+    "ProductStatus": {
+      "enum": [
+        "active",
+        "deprecated",
+        "discontinued"
+      ],
+      "title": "ProductStatus",
+      "type": "string"
+    },
+    "QuoteLine": {
+      "additionalProperties": true,
+      "description": "One quoted line. Invariants: ``line_total = quantity × unit_price``; ``line_discount`` is the\nvolume discount on this line (half-up to cents).",
+      "properties": {
+        "sku": {
+          "title": "Sku",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "examples": [
+            "18.00"
+          ],
+          "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+          "title": "Unit Price",
+          "type": "string"
+        },
+        "line_total": {
+          "examples": [
+            "18.00"
+          ],
+          "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+          "title": "Line Total",
+          "type": "string"
+        },
+        "line_discount": {
+          "default": "0.00",
+          "examples": [
+            "18.00"
+          ],
+          "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+          "title": "Line Discount",
+          "type": "string"
+        },
+        "product_version": {
+          "title": "Product Version",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ProductStatus"
+        },
+        "replaced_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced By"
+        },
+        "sunset_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sunset At"
+        },
+        "notice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notice"
+        }
+      },
+      "required": [
+        "sku",
+        "name",
+        "quantity",
+        "unit_price",
+        "line_total",
+        "product_version",
+        "status"
+      ],
+      "title": "QuoteLine",
+      "type": "object"
+    },
+    "ShippingAddress": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "line1": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Line1",
+          "type": "string"
+        },
+        "line2": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line2"
+        },
+        "city": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "City",
+          "type": "string"
+        },
+        "postal_code": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Postal Code",
+          "type": "string"
+        },
+        "country": {
+          "pattern": "^[A-Z]{2}$",
+          "title": "Country",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "line1",
+        "city",
+        "postal_code",
+        "country"
+      ],
+      "title": "ShippingAddress",
+      "type": "object"
+    },
+    "Signature": {
+      "additionalProperties": true,
+      "properties": {
+        "alg": {
+          "const": "Ed25519",
+          "default": "Ed25519",
+          "title": "Alg",
+          "type": "string"
+        },
+        "kid": {
+          "title": "Kid",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kid",
+        "value"
+      ],
+      "title": "Signature",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Signed proof of a paid order.",
+  "properties": {
+    "object": {
+      "const": "receipt",
+      "default": "receipt",
+      "title": "Object",
+      "type": "string"
+    },
+    "receipt_id": {
+      "title": "Receipt Id",
+      "type": "string"
+    },
+    "order_id": {
+      "title": "Order Id",
+      "type": "string"
+    },
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "quote_id": {
+      "title": "Quote Id",
+      "type": "string"
+    },
+    "payer_id": {
+      "title": "Payer Id",
+      "type": "string"
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/QuoteLine"
+      },
+      "title": "Lines",
+      "type": "array"
+    },
+    "subtotal": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Subtotal",
+      "type": "string"
+    },
+    "discount": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Discount",
+      "type": "string"
+    },
+    "shipping": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Shipping",
+      "type": "string"
+    },
+    "total": {
+      "examples": [
+        "18.00"
+      ],
+      "pattern": "^[0-9]{1,12}\\.[0-9]{2}$",
+      "title": "Total",
+      "type": "string"
+    },
+    "currency": {
+      "title": "Currency",
+      "type": "string"
+    },
+    "payment_reference": {
+      "title": "Payment Reference",
+      "type": "string"
+    },
+    "shipping_address": {
+      "$ref": "#/$defs/ShippingAddress"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Signature"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "receipt_id",
+    "order_id",
+    "vendor_id",
+    "quote_id",
+    "payer_id",
+    "lines",
+    "subtotal",
+    "discount",
+    "shipping",
+    "total",
+    "currency",
+    "payment_reference",
+    "shipping_address",
+    "issued_at"
+  ],
+  "title": "Receipt",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": true
+}

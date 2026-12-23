@@ -1,0 +1,3469 @@
+{
+  "profile": {
+    "vendor_id": "kestrel-outdoor",
+    "name": "Kestrel Outdoor Co.",
+    "description": "Finnish outdoor retailer founded in 2009 in Tampere, with about 180 staff, two stores and a Nordic webshop. Technical clothing, footwear and camping gear for fells, forests and four seasons.",
+    "categories": [
+      "rain-jackets",
+      "insulated-jackets",
+      "fleece",
+      "base-layers",
+      "trousers",
+      "hiking-boots",
+      "trail-shoes",
+      "backpacks",
+      "tents",
+      "sleeping-bags",
+      "sleeping-mats",
+      "cookware",
+      "headlamps",
+      "power-banks",
+      "multitools",
+      "accessories"
+    ],
+    "ships_to": [
+      "FI",
+      "SE",
+      "NO",
+      "DK",
+      "EE",
+      "LV",
+      "LT",
+      "DE",
+      "NL",
+      "PL"
+    ],
+    "currency": "EUR",
+    "access_price": "0.05",
+    "account_id": "acct_kestrel",
+    "contact_email": "ops@kestrel-outdoor.example",
+    "homepage": "https://kestrel-outdoor.example",
+    "payment_methods": [
+      "card",
+      "upi",
+      "bank_transfer"
+    ],
+    "shipping": {
+      "flat": "6.90",
+      "free_over": "150.00",
+      "per_country": {
+        "NO": "14.90"
+      }
+    },
+    "volume_discounts": [],
+    "policies": {
+      "returns": "30-day returns on unused items; free returns within Finland."
+    }
+  },
+  "products": [
+    {
+      "sku": "KST-AC-KUIVA-10L",
+      "name": "Kuiva Roll-Top Dry Bag (10L)",
+      "description": "A welded roll-top dry bag that keeps clothes and electronics dry in rain, canoes and river crossings.",
+      "category": "accessories",
+      "tags": [
+        "dry-bag",
+        "waterproof",
+        "roll-top",
+        "bag",
+        "canoe",
+        "packing"
+      ],
+      "brand": "Kestrel",
+      "price": "19.00",
+      "currency": "EUR",
+      "stock": 57,
+      "attributes": {
+        "waterproof": true,
+        "colour": "Cloudberry Yellow",
+        "size": "10L",
+        "weight_g": 85,
+        "capacity_l": 10
+      },
+      "family": "KST-AC-KUIVA"
+    },
+    {
+      "sku": "KST-AC-KUIVA-20L",
+      "name": "Kuiva Roll-Top Dry Bag (20L)",
+      "description": "A welded roll-top dry bag that keeps clothes and electronics dry in rain, canoes and river crossings.",
+      "category": "accessories",
+      "tags": [
+        "dry-bag",
+        "waterproof",
+        "roll-top",
+        "bag",
+        "canoe",
+        "packing"
+      ],
+      "brand": "Kestrel",
+      "price": "24.00",
+      "currency": "EUR",
+      "stock": 39,
+      "attributes": {
+        "waterproof": true,
+        "colour": "Cloudberry Yellow",
+        "size": "20L",
+        "weight_g": 120,
+        "capacity_l": 20
+      },
+      "family": "KST-AC-KUIVA"
+    },
+    {
+      "sku": "KST-AC-PIPO-GRY",
+      "name": "Pipo Merino Beanie (Granite Grey)",
+      "description": "A double-layer merino beanie that stays warm on windy fells and packs flat in a pocket.",
+      "category": "accessories",
+      "tags": [
+        "beanie",
+        "hat",
+        "merino",
+        "wool",
+        "winter",
+        "pipo"
+      ],
+      "brand": "Kestrel",
+      "price": "29.00",
+      "currency": "EUR",
+      "stock": 32,
+      "attributes": {
+        "material": "100% merino wool",
+        "weight_g": 60,
+        "colour": "Granite Grey"
+      },
+      "family": "KST-AC-PIPO"
+    },
+    {
+      "sku": "KST-AC-PIPO-RED",
+      "name": "Pipo Merino Beanie (Lingonberry Red)",
+      "description": "A double-layer merino beanie that stays warm on windy fells and packs flat in a pocket.",
+      "category": "accessories",
+      "tags": [
+        "beanie",
+        "hat",
+        "merino",
+        "wool",
+        "winter",
+        "pipo"
+      ],
+      "brand": "Kestrel",
+      "price": "29.00",
+      "currency": "EUR",
+      "stock": 65,
+      "attributes": {
+        "material": "100% merino wool",
+        "weight_g": 60,
+        "colour": "Lingonberry Red"
+      },
+      "family": "KST-AC-PIPO"
+    },
+    {
+      "sku": "KST-AC-SAUVA-POLES",
+      "name": "Sauva Aluminium Trekking Poles (pair)",
+      "description": "Adjustable three-section aluminium trekking poles with flick locks and cork grips. Supplied with trekking and snow baskets.",
+      "category": "accessories",
+      "tags": [
+        "trekking-poles",
+        "poles",
+        "hiking",
+        "aluminium",
+        "adjustable"
+      ],
+      "brand": "Kestrel",
+      "price": "59.00",
+      "currency": "EUR",
+      "stock": 31,
+      "attributes": {
+        "length_cm": "105-135",
+        "material": "aluminium",
+        "weight_g": 520,
+        "sections": 3
+      },
+      "family": "KST-AC-SAUVA-POLES"
+    },
+    {
+      "sku": "KST-AC-SOCKS-L-GRY",
+      "name": "Merino Trekking Socks (Granite Grey, EU 43-46)",
+      "description": "Cushioned merino-blend trekking socks with a reinforced heel and toe. Warm when wet and comfortable for days on the trail.",
+      "category": "accessories",
+      "tags": [
+        "socks",
+        "merino",
+        "wool",
+        "trekking",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "19.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "material": "merino wool blend",
+        "colour": "Granite Grey",
+        "size": "EU 43-46"
+      },
+      "family": "KST-AC-SOCKS"
+    },
+    {
+      "sku": "KST-AC-SOCKS-M-GRY",
+      "name": "Merino Trekking Socks (Granite Grey, EU 39-42)",
+      "description": "Cushioned merino-blend trekking socks with a reinforced heel and toe. Warm when wet and comfortable for days on the trail.",
+      "category": "accessories",
+      "tags": [
+        "socks",
+        "merino",
+        "wool",
+        "trekking",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "19.00",
+      "currency": "EUR",
+      "stock": 93,
+      "attributes": {
+        "material": "merino wool blend",
+        "colour": "Granite Grey",
+        "size": "EU 39-42"
+      },
+      "family": "KST-AC-SOCKS"
+    },
+    {
+      "sku": "KST-AC-SOCKS-S-GRY",
+      "name": "Merino Trekking Socks (Granite Grey, EU 36-38)",
+      "description": "Cushioned merino-blend trekking socks with a reinforced heel and toe. Warm when wet and comfortable for days on the trail.",
+      "category": "accessories",
+      "tags": [
+        "socks",
+        "merino",
+        "wool",
+        "trekking",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "19.00",
+      "currency": "EUR",
+      "stock": 32,
+      "attributes": {
+        "material": "merino wool blend",
+        "colour": "Granite Grey",
+        "size": "EU 36-38"
+      },
+      "family": "KST-AC-SOCKS"
+    },
+    {
+      "sku": "KST-BL-AAMU-LG-L-BLK",
+      "name": "Aamu Merino 200 Leggings (Black, L)",
+      "description": "Merino long johns for winter hiking, skiing and cold nights in the tent. Wide, soft waistband and a gusseted crotch.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "leggings",
+        "long-johns",
+        "thermal",
+        "bottoms"
+      ],
+      "brand": "Kestrel",
+      "price": "65.00",
+      "currency": "EUR",
+      "stock": 83,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 180
+      },
+      "family": "KST-BL-AAMU-LG"
+    },
+    {
+      "sku": "KST-BL-AAMU-LG-M-BLK",
+      "name": "Aamu Merino 200 Leggings (Black, M)",
+      "description": "Merino long johns for winter hiking, skiing and cold nights in the tent. Wide, soft waistband and a gusseted crotch.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "leggings",
+        "long-johns",
+        "thermal",
+        "bottoms"
+      ],
+      "brand": "Kestrel",
+      "price": "65.00",
+      "currency": "EUR",
+      "stock": 84,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 170
+      },
+      "family": "KST-BL-AAMU-LG"
+    },
+    {
+      "sku": "KST-BL-AAMU-LG-S-BLK",
+      "name": "Aamu Merino 200 Leggings (Black, S)",
+      "description": "Merino long johns for winter hiking, skiing and cold nights in the tent. Wide, soft waistband and a gusseted crotch.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "leggings",
+        "long-johns",
+        "thermal",
+        "bottoms"
+      ],
+      "brand": "Kestrel",
+      "price": "65.00",
+      "currency": "EUR",
+      "stock": 51,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "S",
+        "weight_g": 160
+      },
+      "family": "KST-BL-AAMU-LG"
+    },
+    {
+      "sku": "KST-BL-AAMU-LG-XL-BLK",
+      "name": "Aamu Merino 200 Leggings (Black, XL)",
+      "description": "Merino long johns for winter hiking, skiing and cold nights in the tent. Wide, soft waistband and a gusseted crotch.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "leggings",
+        "long-johns",
+        "thermal",
+        "bottoms"
+      ],
+      "brand": "Kestrel",
+      "price": "65.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "XL",
+        "weight_g": 190
+      },
+      "family": "KST-BL-AAMU-LG"
+    },
+    {
+      "sku": "KST-BL-AAMU-LS-L-BLK",
+      "name": "Aamu Merino 200 Long-Sleeve Crew (Black, L)",
+      "description": "Soft 200 g/m2 merino base layer that regulates temperature and resists odour on multi-day trips. Flatlock seams prevent chafing under a pack.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "long-sleeve",
+        "top",
+        "thermal"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 22,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 200
+      },
+      "family": "KST-BL-AAMU-LS"
+    },
+    {
+      "sku": "KST-BL-AAMU-LS-M-BLK",
+      "name": "Aamu Merino 200 Long-Sleeve Crew (Black, M)",
+      "description": "Soft 200 g/m2 merino base layer that regulates temperature and resists odour on multi-day trips. Flatlock seams prevent chafing under a pack.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "long-sleeve",
+        "top",
+        "thermal"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 89,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 190
+      },
+      "family": "KST-BL-AAMU-LS"
+    },
+    {
+      "sku": "KST-BL-AAMU-LS-S-BLK",
+      "name": "Aamu Merino 200 Long-Sleeve Crew (Black, S)",
+      "description": "Soft 200 g/m2 merino base layer that regulates temperature and resists odour on multi-day trips. Flatlock seams prevent chafing under a pack.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "long-sleeve",
+        "top",
+        "thermal"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 48,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "S",
+        "weight_g": 180
+      },
+      "family": "KST-BL-AAMU-LS"
+    },
+    {
+      "sku": "KST-BL-AAMU-LS-XL-BLK",
+      "name": "Aamu Merino 200 Long-Sleeve Crew (Black, XL)",
+      "description": "Soft 200 g/m2 merino base layer that regulates temperature and resists odour on multi-day trips. Flatlock seams prevent chafing under a pack.",
+      "category": "base-layers",
+      "tags": [
+        "base-layer",
+        "merino",
+        "wool",
+        "long-sleeve",
+        "top",
+        "thermal"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 59,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "100% merino wool",
+        "colour": "Black",
+        "size": "XL",
+        "weight_g": 210
+      },
+      "family": "KST-BL-AAMU-LS"
+    },
+    {
+      "sku": "KST-BP-TAIVAL28-GRY",
+      "name": "Taival 28 Daypack (Granite Grey)",
+      "description": "A 28-litre daypack with a ventilated back panel, hip-belt pockets and a hydration sleeve. Fits a shell, lunch and a camera for full-day hikes.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "daypack",
+        "hiking",
+        "hydration-compatible",
+        "28l"
+      ],
+      "brand": "Kestrel",
+      "price": "99.00",
+      "currency": "EUR",
+      "stock": 44,
+      "attributes": {
+        "capacity_l": 28,
+        "weight_g": 980,
+        "colour": "Granite Grey"
+      },
+      "family": "KST-BP-TAIVAL28"
+    },
+    {
+      "sku": "KST-BP-TAIVAL28-RED",
+      "name": "Taival 28 Daypack (Lingonberry Red)",
+      "description": "A 28-litre daypack with a ventilated back panel, hip-belt pockets and a hydration sleeve. Fits a shell, lunch and a camera for full-day hikes.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "daypack",
+        "hiking",
+        "hydration-compatible",
+        "28l"
+      ],
+      "brand": "Kestrel",
+      "price": "99.00",
+      "currency": "EUR",
+      "stock": 32,
+      "attributes": {
+        "capacity_l": 28,
+        "weight_g": 980,
+        "colour": "Lingonberry Red"
+      },
+      "family": "KST-BP-TAIVAL28"
+    },
+    {
+      "sku": "KST-BP-TAIVAL45-LXL-GRN",
+      "name": "Taival 45 Trekking Pack (Forest Green, L/XL)",
+      "description": "A 45-litre trekking pack for hut-to-hut trips and lightweight overnights. Adjustable back length, lid pocket and side access zip.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "trekking",
+        "rucksack",
+        "hiking",
+        "45l"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 4,
+      "attributes": {
+        "capacity_l": 45,
+        "weight_g": 1650,
+        "colour": "Forest Green",
+        "size": "L/XL"
+      },
+      "family": "KST-BP-TAIVAL45"
+    },
+    {
+      "sku": "KST-BP-TAIVAL45-SM-GRN",
+      "name": "Taival 45 Trekking Pack (Forest Green, S/M)",
+      "description": "A 45-litre trekking pack for hut-to-hut trips and lightweight overnights. Adjustable back length, lid pocket and side access zip.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "trekking",
+        "rucksack",
+        "hiking",
+        "45l"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 19,
+      "attributes": {
+        "capacity_l": 45,
+        "weight_g": 1650,
+        "colour": "Forest Green",
+        "size": "S/M"
+      },
+      "family": "KST-BP-TAIVAL45"
+    },
+    {
+      "sku": "KST-BP-TAIVAL65-LXL-NVY",
+      "name": "Taival 65 Expedition Pack (Navy, L/XL)",
+      "description": "A load-carrying 65-litre pack for multi-day wilderness treks. Aluminium frame sheet, padded hip belt and a removable lid that converts to a summit bag.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "expedition",
+        "rucksack",
+        "trekking",
+        "65l"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 19,
+      "attributes": {
+        "capacity_l": 65,
+        "weight_g": 2240,
+        "colour": "Navy",
+        "size": "L/XL"
+      },
+      "family": "KST-BP-TAIVAL65"
+    },
+    {
+      "sku": "KST-BP-TAIVAL65-SM-NVY",
+      "name": "Taival 65 Expedition Pack (Navy, S/M)",
+      "description": "A load-carrying 65-litre pack for multi-day wilderness treks. Aluminium frame sheet, padded hip belt and a removable lid that converts to a summit bag.",
+      "category": "backpacks",
+      "tags": [
+        "backpack",
+        "expedition",
+        "rucksack",
+        "trekking",
+        "65l"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 9,
+      "attributes": {
+        "capacity_l": 65,
+        "weight_g": 2240,
+        "colour": "Navy",
+        "size": "S/M"
+      },
+      "family": "KST-BP-TAIVAL65"
+    },
+    {
+      "sku": "KST-CW-MAJAVA-POT900",
+      "name": "Majava Titanium Pot 900",
+      "description": "A 900 ml titanium pot with folding handles and a lid that doubles as a strainer. Fits a 230 g gas canister and a small stove inside.",
+      "category": "cookware",
+      "tags": [
+        "cookware",
+        "pot",
+        "titanium",
+        "ultralight",
+        "camping"
+      ],
+      "brand": "Majava Forge",
+      "price": "49.00",
+      "currency": "EUR",
+      "stock": 43,
+      "attributes": {
+        "capacity_l": 0.9,
+        "material": "titanium",
+        "weight_g": 118
+      },
+      "family": "KST-CW-MAJAVA-POT900"
+    },
+    {
+      "sku": "KST-CW-MAJAVA-SET2P",
+      "name": "Majava Two-Person Cook Set",
+      "description": "A nesting hard-anodised aluminium cook set for two: 1.6 l pot, frying pan, two mugs and two sporks.",
+      "category": "cookware",
+      "tags": [
+        "cookware",
+        "cook-set",
+        "pot",
+        "pan",
+        "camping",
+        "2-person"
+      ],
+      "brand": "Majava Forge",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 45,
+      "attributes": {
+        "capacity_l": 1.6,
+        "pieces": 6,
+        "material": "hard-anodised aluminium",
+        "weight_g": 540
+      },
+      "family": "KST-CW-MAJAVA-SET2P"
+    },
+    {
+      "sku": "KST-CW-NUOTIO-STOVE",
+      "name": "Nuotio Compact Gas Stove",
+      "description": "A compact canister-top stove with a piezo igniter and three folding pot supports. Boils a litre of water in about 3.5 minutes.",
+      "category": "cookware",
+      "tags": [
+        "stove",
+        "gas-stove",
+        "cookware",
+        "camping",
+        "piezo",
+        "lightweight"
+      ],
+      "brand": "Kestrel",
+      "price": "59.00",
+      "currency": "EUR",
+      "stock": 54,
+      "attributes": {
+        "output_w": 3000,
+        "fuel": "screw-thread gas canister (EN 417)",
+        "weight_g": 88,
+        "boil_time_s": 210
+      },
+      "family": "KST-CW-NUOTIO-STOVE"
+    },
+    {
+      "sku": "KST-FL-HANKI-L-NVY",
+      "name": "Hanki 300 Heavyweight Fleece (Navy, L)",
+      "description": "A thick, cosy 300 g/m2 fleece for cabin evenings and cold-weather layering. Half zip with a high collar.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "heavyweight",
+        "half-zip",
+        "warm",
+        "cabin"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 57,
+      "attributes": {
+        "fabric_gsm": 300,
+        "material": "polyester fleece",
+        "colour": "Navy",
+        "size": "L",
+        "weight_g": 460
+      },
+      "family": "KST-FL-HANKI"
+    },
+    {
+      "sku": "KST-FL-HANKI-L-RED",
+      "name": "Hanki 300 Heavyweight Fleece (Lingonberry Red, L)",
+      "description": "A thick, cosy 300 g/m2 fleece for cabin evenings and cold-weather layering. Half zip with a high collar.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "heavyweight",
+        "half-zip",
+        "warm",
+        "cabin"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 60,
+      "attributes": {
+        "fabric_gsm": 300,
+        "material": "polyester fleece",
+        "colour": "Lingonberry Red",
+        "size": "L",
+        "weight_g": 460
+      },
+      "family": "KST-FL-HANKI"
+    },
+    {
+      "sku": "KST-FL-HANKI-M-NVY",
+      "name": "Hanki 300 Heavyweight Fleece (Navy, M)",
+      "description": "A thick, cosy 300 g/m2 fleece for cabin evenings and cold-weather layering. Half zip with a high collar.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "heavyweight",
+        "half-zip",
+        "warm",
+        "cabin"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 35,
+      "attributes": {
+        "fabric_gsm": 300,
+        "material": "polyester fleece",
+        "colour": "Navy",
+        "size": "M",
+        "weight_g": 440
+      },
+      "family": "KST-FL-HANKI"
+    },
+    {
+      "sku": "KST-FL-HANKI-M-RED",
+      "name": "Hanki 300 Heavyweight Fleece (Lingonberry Red, M)",
+      "description": "A thick, cosy 300 g/m2 fleece for cabin evenings and cold-weather layering. Half zip with a high collar.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "heavyweight",
+        "half-zip",
+        "warm",
+        "cabin"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 35,
+      "attributes": {
+        "fabric_gsm": 300,
+        "material": "polyester fleece",
+        "colour": "Lingonberry Red",
+        "size": "M",
+        "weight_g": 440
+      },
+      "family": "KST-FL-HANKI"
+    },
+    {
+      "sku": "KST-FL-HANKI-S-RED",
+      "name": "Hanki 300 Heavyweight Fleece (Lingonberry Red, S)",
+      "description": "A thick, cosy 300 g/m2 fleece for cabin evenings and cold-weather layering. Half zip with a high collar.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "heavyweight",
+        "half-zip",
+        "warm",
+        "cabin"
+      ],
+      "brand": "Kestrel",
+      "price": "69.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "fabric_gsm": 300,
+        "material": "polyester fleece",
+        "colour": "Lingonberry Red",
+        "size": "S",
+        "weight_g": 420
+      },
+      "family": "KST-FL-HANKI"
+    },
+    {
+      "sku": "KST-FL-KELO-L-GRY",
+      "name": "Kelo Grid Fleece Jacket (Granite Grey, L)",
+      "description": "Breathable grid fleece midlayer that traps warmth and dries quickly. Full zip, thumb loops and a slim fit for layering.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "grid-fleece",
+        "full-zip",
+        "recycled",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 11,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "recycled polyester grid fleece",
+        "colour": "Granite Grey",
+        "size": "L",
+        "weight_g": 320
+      },
+      "family": "KST-FL-KELO"
+    },
+    {
+      "sku": "KST-FL-KELO-M-GRY",
+      "name": "Kelo Grid Fleece Jacket (Granite Grey, M)",
+      "description": "Breathable grid fleece midlayer that traps warmth and dries quickly. Full zip, thumb loops and a slim fit for layering.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "grid-fleece",
+        "full-zip",
+        "recycled",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 14,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "recycled polyester grid fleece",
+        "colour": "Granite Grey",
+        "size": "M",
+        "weight_g": 305
+      },
+      "family": "KST-FL-KELO"
+    },
+    {
+      "sku": "KST-FL-KELO-S-GRY",
+      "name": "Kelo Grid Fleece Jacket (Granite Grey, S)",
+      "description": "Breathable grid fleece midlayer that traps warmth and dries quickly. Full zip, thumb loops and a slim fit for layering.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "grid-fleece",
+        "full-zip",
+        "recycled",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 34,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "recycled polyester grid fleece",
+        "colour": "Granite Grey",
+        "size": "S",
+        "weight_g": 290
+      },
+      "family": "KST-FL-KELO"
+    },
+    {
+      "sku": "KST-FL-KELO-XL-GRY",
+      "name": "Kelo Grid Fleece Jacket (Granite Grey, XL)",
+      "description": "Breathable grid fleece midlayer that traps warmth and dries quickly. Full zip, thumb loops and a slim fit for layering.",
+      "category": "fleece",
+      "tags": [
+        "fleece",
+        "midlayer",
+        "grid-fleece",
+        "full-zip",
+        "recycled",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 6,
+      "attributes": {
+        "fabric_gsm": 200,
+        "material": "recycled polyester grid fleece",
+        "colour": "Granite Grey",
+        "size": "XL",
+        "weight_g": 335
+      },
+      "family": "KST-FL-KELO"
+    },
+    {
+      "sku": "KST-HB-ERA-41-BRN",
+      "name": "Erä Mid Waterproof Hiking Boot (Brown, EU 41)",
+      "description": "A supportive mid-cut boot for rocky trails and wet bog paths. Waterproof DryPath membrane, nubuck upper and a grippy lugged rubber outsole.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "waterproof",
+        "mid-cut",
+        "hiking",
+        "trekking",
+        "era"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 5,
+      "attributes": {
+        "waterproof": true,
+        "membrane": "DryPath",
+        "upper": "nubuck leather",
+        "cut": "mid",
+        "weight_g_pair": 1250,
+        "colour": "Brown",
+        "size": "EU 41"
+      },
+      "family": "KST-HB-ERA"
+    },
+    {
+      "sku": "KST-HB-ERA-42-BRN",
+      "name": "Erä Mid Waterproof Hiking Boot (Brown, EU 42)",
+      "description": "A supportive mid-cut boot for rocky trails and wet bog paths. Waterproof DryPath membrane, nubuck upper and a grippy lugged rubber outsole.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "waterproof",
+        "mid-cut",
+        "hiking",
+        "trekking",
+        "era"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 16,
+      "attributes": {
+        "waterproof": true,
+        "membrane": "DryPath",
+        "upper": "nubuck leather",
+        "cut": "mid",
+        "weight_g_pair": 1250,
+        "colour": "Brown",
+        "size": "EU 42"
+      },
+      "family": "KST-HB-ERA"
+    },
+    {
+      "sku": "KST-HB-ERA-43-BRN",
+      "name": "Erä Mid Waterproof Hiking Boot (Brown, EU 43)",
+      "description": "A supportive mid-cut boot for rocky trails and wet bog paths. Waterproof DryPath membrane, nubuck upper and a grippy lugged rubber outsole.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "waterproof",
+        "mid-cut",
+        "hiking",
+        "trekking",
+        "era"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 3,
+      "attributes": {
+        "waterproof": true,
+        "membrane": "DryPath",
+        "upper": "nubuck leather",
+        "cut": "mid",
+        "weight_g_pair": 1250,
+        "colour": "Brown",
+        "size": "EU 43"
+      },
+      "family": "KST-HB-ERA"
+    },
+    {
+      "sku": "KST-HB-ERA-44-BRN",
+      "name": "Erä Mid Waterproof Hiking Boot (Brown, EU 44)",
+      "description": "A supportive mid-cut boot for rocky trails and wet bog paths. Waterproof DryPath membrane, nubuck upper and a grippy lugged rubber outsole.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "waterproof",
+        "mid-cut",
+        "hiking",
+        "trekking",
+        "era"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 24,
+      "attributes": {
+        "waterproof": true,
+        "membrane": "DryPath",
+        "upper": "nubuck leather",
+        "cut": "mid",
+        "weight_g_pair": 1250,
+        "colour": "Brown",
+        "size": "EU 44"
+      },
+      "family": "KST-HB-ERA"
+    },
+    {
+      "sku": "KST-HB-ERA-45-BRN",
+      "name": "Erä Mid Waterproof Hiking Boot (Brown, EU 45)",
+      "description": "A supportive mid-cut boot for rocky trails and wet bog paths. Waterproof DryPath membrane, nubuck upper and a grippy lugged rubber outsole.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "waterproof",
+        "mid-cut",
+        "hiking",
+        "trekking",
+        "era"
+      ],
+      "brand": "Kestrel",
+      "price": "179.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "waterproof": true,
+        "membrane": "DryPath",
+        "upper": "nubuck leather",
+        "cut": "mid",
+        "weight_g_pair": 1250,
+        "colour": "Brown",
+        "size": "EU 45"
+      },
+      "family": "KST-HB-ERA"
+    },
+    {
+      "sku": "KST-HB-RIDGE-42-BRN",
+      "name": "Routa Ridge Leather Trekking Boot (Brown, EU 42)",
+      "description": "Full-grain leather trekking boot with a stiff midsole for heavy packs and long days off-trail. Resoleable construction and a waterproof lining.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "leather",
+        "trekking",
+        "waterproof",
+        "backpacking",
+        "resoleable"
+      ],
+      "brand": "Routa Footwear",
+      "price": "229.00",
+      "currency": "EUR",
+      "stock": 18,
+      "attributes": {
+        "waterproof": true,
+        "upper": "full-grain leather",
+        "cut": "high",
+        "weight_g_pair": 1620,
+        "colour": "Brown",
+        "size": "EU 42"
+      },
+      "family": "KST-HB-RIDGE"
+    },
+    {
+      "sku": "KST-HB-RIDGE-43-BRN",
+      "name": "Routa Ridge Leather Trekking Boot (Brown, EU 43)",
+      "description": "Full-grain leather trekking boot with a stiff midsole for heavy packs and long days off-trail. Resoleable construction and a waterproof lining.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "leather",
+        "trekking",
+        "waterproof",
+        "backpacking",
+        "resoleable"
+      ],
+      "brand": "Routa Footwear",
+      "price": "229.00",
+      "currency": "EUR",
+      "stock": 16,
+      "attributes": {
+        "waterproof": true,
+        "upper": "full-grain leather",
+        "cut": "high",
+        "weight_g_pair": 1620,
+        "colour": "Brown",
+        "size": "EU 43"
+      },
+      "family": "KST-HB-RIDGE"
+    },
+    {
+      "sku": "KST-HB-RIDGE-44-BRN",
+      "name": "Routa Ridge Leather Trekking Boot (Brown, EU 44)",
+      "description": "Full-grain leather trekking boot with a stiff midsole for heavy packs and long days off-trail. Resoleable construction and a waterproof lining.",
+      "category": "hiking-boots",
+      "tags": [
+        "hiking-boots",
+        "boots",
+        "leather",
+        "trekking",
+        "waterproof",
+        "backpacking",
+        "resoleable"
+      ],
+      "brand": "Routa Footwear",
+      "price": "229.00",
+      "currency": "EUR",
+      "stock": 11,
+      "attributes": {
+        "waterproof": true,
+        "upper": "full-grain leather",
+        "cut": "high",
+        "weight_g_pair": 1620,
+        "colour": "Brown",
+        "size": "EU 44"
+      },
+      "family": "KST-HB-RIDGE"
+    },
+    {
+      "sku": "KST-HL-KIPINA200-BLK",
+      "name": "Kipinä 200 Compact Headlamp (Black)",
+      "description": "A tiny 200-lumen headlamp with a built-in battery charged over USB-C. Ideal as a backup light or for evening walks.",
+      "category": "headlamps",
+      "tags": [
+        "headlamp",
+        "head-torch",
+        "compact",
+        "rechargeable",
+        "usb-c",
+        "200-lumen",
+        "kipina"
+      ],
+      "brand": "Kestrel",
+      "price": "24.00",
+      "currency": "EUR",
+      "stock": 51,
+      "attributes": {
+        "lumens": 200,
+        "beam_distance_m": 50,
+        "battery": "600 mAh Li-ion",
+        "capacity_mah": 600,
+        "rechargeable": true,
+        "usb_c": true,
+        "water_rating": "IPX4",
+        "weight_g": 45,
+        "burn_time_h": 30,
+        "colour": "Black"
+      },
+      "family": "KST-HL-KIPINA200"
+    },
+    {
+      "sku": "KST-HL-KIPINA200-RED",
+      "name": "Kipinä 200 Compact Headlamp (Lingonberry Red)",
+      "description": "A tiny 200-lumen headlamp with a built-in battery charged over USB-C. Ideal as a backup light or for evening walks.",
+      "category": "headlamps",
+      "tags": [
+        "headlamp",
+        "head-torch",
+        "compact",
+        "rechargeable",
+        "usb-c",
+        "200-lumen",
+        "kipina"
+      ],
+      "brand": "Kestrel",
+      "price": "24.00",
+      "currency": "EUR",
+      "stock": 49,
+      "attributes": {
+        "lumens": 200,
+        "beam_distance_m": 50,
+        "battery": "600 mAh Li-ion",
+        "capacity_mah": 600,
+        "rechargeable": true,
+        "usb_c": true,
+        "water_rating": "IPX4",
+        "weight_g": 45,
+        "burn_time_h": 30,
+        "colour": "Lingonberry Red"
+      },
+      "family": "KST-HL-KIPINA200"
+    },
+    {
+      "sku": "KST-HL-SAUKKO400-BLK",
+      "name": "Saukko 400 Headlamp (Black)",
+      "description": "A dependable 400-lumen headlamp running on AAA batteries. Spot and flood modes, a red light for night vision and an IPX4 splash rating.",
+      "category": "headlamps",
+      "tags": [
+        "headlamp",
+        "head-torch",
+        "torch",
+        "400-lumen",
+        "aaa",
+        "red-light",
+        "camping",
+        "running"
+      ],
+      "brand": "Saukko Lumen",
+      "price": "39.00",
+      "currency": "EUR",
+      "stock": 30,
+      "attributes": {
+        "lumens": 400,
+        "beam_distance_m": 90,
+        "battery": "3 x AAA",
+        "rechargeable": false,
+        "water_rating": "IPX4",
+        "weight_g": 78,
+        "burn_time_h": 40,
+        "colour": "Black"
+      },
+      "family": "KST-HL-SAUKKO400"
+    },
+    {
+      "sku": "KST-HL-SAUKKO400-ORG",
+      "name": "Saukko 400 Headlamp (Signal Orange)",
+      "description": "A dependable 400-lumen headlamp running on AAA batteries. Spot and flood modes, a red light for night vision and an IPX4 splash rating.",
+      "category": "headlamps",
+      "tags": [
+        "headlamp",
+        "head-torch",
+        "torch",
+        "400-lumen",
+        "aaa",
+        "red-light",
+        "camping",
+        "running"
+      ],
+      "brand": "Saukko Lumen",
+      "price": "39.00",
+      "currency": "EUR",
+      "stock": 87,
+      "attributes": {
+        "lumens": 400,
+        "beam_distance_m": 90,
+        "battery": "3 x AAA",
+        "rechargeable": false,
+        "water_rating": "IPX4",
+        "weight_g": 78,
+        "burn_time_h": 40,
+        "colour": "Signal Orange"
+      },
+      "family": "KST-HL-SAUKKO400"
+    },
+    {
+      "sku": "KST-HL-SAUKKO900R-BLK",
+      "name": "Saukko 900R Rechargeable Headlamp (Black)",
+      "description": "A bright 900-lumen rechargeable headlamp with a 2000 mAh battery charged over USB-C. Reactive beam, lock-out mode and up to 120 hours on low.",
+      "category": "headlamps",
+      "tags": [
+        "headlamp",
+        "head-torch",
+        "torch",
+        "rechargeable",
+        "usb-c",
+        "900-lumen",
+        "running",
+        "winter"
+      ],
+      "brand": "Saukko Lumen",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 41,
+      "attributes": {
+        "lumens": 900,
+        "beam_distance_m": 140,
+        "battery": "2000 mAh Li-ion",
+        "capacity_mah": 2000,
+        "rechargeable": true,
+        "usb_c": true,
+        "water_rating": "IPX7",
+        "weight_g": 105,
+        "burn_time_h": 120,
+        "colour": "Black"
+      },
+      "family": "KST-HL-SAUKKO900R"
+    },
+    {
+      "sku": "KST-IJ-PAKKA-L-OLV",
+      "name": "Pakkanen Synthetic Insulated Jacket (Olive, L)",
+      "description": "Synthetic insulation that keeps you warm when wet, for shoulder-season hikes and damp Nordic winters. Wind-resistant shell fabric and a fleece-lined collar.",
+      "category": "insulated-jackets",
+      "tags": [
+        "insulated-jacket",
+        "jacket",
+        "insulated",
+        "synthetic",
+        "winter",
+        "warm",
+        "wind-resistant"
+      ],
+      "brand": "Kestrel",
+      "price": "169.00",
+      "currency": "EUR",
+      "stock": 24,
+      "attributes": {
+        "insulation": "synthetic",
+        "insulation_gsm": 100,
+        "colour": "Olive",
+        "size": "L",
+        "weight_g": 520
+      },
+      "family": "KST-IJ-PAKKA"
+    },
+    {
+      "sku": "KST-IJ-PAKKA-M-OLV",
+      "name": "Pakkanen Synthetic Insulated Jacket (Olive, M)",
+      "description": "Synthetic insulation that keeps you warm when wet, for shoulder-season hikes and damp Nordic winters. Wind-resistant shell fabric and a fleece-lined collar.",
+      "category": "insulated-jackets",
+      "tags": [
+        "insulated-jacket",
+        "jacket",
+        "insulated",
+        "synthetic",
+        "winter",
+        "warm",
+        "wind-resistant"
+      ],
+      "brand": "Kestrel",
+      "price": "169.00",
+      "currency": "EUR",
+      "stock": 10,
+      "attributes": {
+        "insulation": "synthetic",
+        "insulation_gsm": 100,
+        "colour": "Olive",
+        "size": "M",
+        "weight_g": 500
+      },
+      "family": "KST-IJ-PAKKA"
+    },
+    {
+      "sku": "KST-IJ-PAKKA-S-OLV",
+      "name": "Pakkanen Synthetic Insulated Jacket (Olive, S)",
+      "description": "Synthetic insulation that keeps you warm when wet, for shoulder-season hikes and damp Nordic winters. Wind-resistant shell fabric and a fleece-lined collar.",
+      "category": "insulated-jackets",
+      "tags": [
+        "insulated-jacket",
+        "jacket",
+        "insulated",
+        "synthetic",
+        "winter",
+        "warm",
+        "wind-resistant"
+      ],
+      "brand": "Kestrel",
+      "price": "169.00",
+      "currency": "EUR",
+      "stock": 31,
+      "attributes": {
+        "insulation": "synthetic",
+        "insulation_gsm": 100,
+        "colour": "Olive",
+        "size": "S",
+        "weight_g": 480
+      },
+      "family": "KST-IJ-PAKKA"
+    },
+    {
+      "sku": "KST-IJ-PAKKA-XL-OLV",
+      "name": "Pakkanen Synthetic Insulated Jacket (Olive, XL)",
+      "description": "Synthetic insulation that keeps you warm when wet, for shoulder-season hikes and damp Nordic winters. Wind-resistant shell fabric and a fleece-lined collar.",
+      "category": "insulated-jackets",
+      "tags": [
+        "insulated-jacket",
+        "jacket",
+        "insulated",
+        "synthetic",
+        "winter",
+        "warm",
+        "wind-resistant"
+      ],
+      "brand": "Kestrel",
+      "price": "169.00",
+      "currency": "EUR",
+      "stock": 14,
+      "attributes": {
+        "insulation": "synthetic",
+        "insulation_gsm": 100,
+        "colour": "Olive",
+        "size": "XL",
+        "weight_g": 540
+      },
+      "family": "KST-IJ-PAKKA"
+    },
+    {
+      "sku": "KST-IJ-REVON-L-BLK",
+      "name": "Revontuli 800 Down Jacket (Black, L)",
+      "description": "A warm, compressible 800-fill-power down jacket for cold, dry days and winter camp. Water-repellent down and a baffled hood; packs into its own stuff sack.",
+      "category": "insulated-jackets",
+      "tags": [
+        "down-jacket",
+        "jacket",
+        "insulated",
+        "down",
+        "winter",
+        "warm",
+        "packable",
+        "800-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 17,
+      "attributes": {
+        "fill_power": 800,
+        "fill_weight_g": 180,
+        "insulation": "water-repellent goose down (RDS)",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 430
+      },
+      "family": "KST-IJ-REVON"
+    },
+    {
+      "sku": "KST-IJ-REVON-M-BLK",
+      "name": "Revontuli 800 Down Jacket (Black, M)",
+      "description": "A warm, compressible 800-fill-power down jacket for cold, dry days and winter camp. Water-repellent down and a baffled hood; packs into its own stuff sack.",
+      "category": "insulated-jackets",
+      "tags": [
+        "down-jacket",
+        "jacket",
+        "insulated",
+        "down",
+        "winter",
+        "warm",
+        "packable",
+        "800-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 35,
+      "attributes": {
+        "fill_power": 800,
+        "fill_weight_g": 180,
+        "insulation": "water-repellent goose down (RDS)",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 410
+      },
+      "family": "KST-IJ-REVON"
+    },
+    {
+      "sku": "KST-IJ-REVON-S-BLK",
+      "name": "Revontuli 800 Down Jacket (Black, S)",
+      "description": "A warm, compressible 800-fill-power down jacket for cold, dry days and winter camp. Water-repellent down and a baffled hood; packs into its own stuff sack.",
+      "category": "insulated-jackets",
+      "tags": [
+        "down-jacket",
+        "jacket",
+        "insulated",
+        "down",
+        "winter",
+        "warm",
+        "packable",
+        "800-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 7,
+      "attributes": {
+        "fill_power": 800,
+        "fill_weight_g": 180,
+        "insulation": "water-repellent goose down (RDS)",
+        "colour": "Black",
+        "size": "S",
+        "weight_g": 390
+      },
+      "family": "KST-IJ-REVON"
+    },
+    {
+      "sku": "KST-IJ-REVON-XL-BLK",
+      "name": "Revontuli 800 Down Jacket (Black, XL)",
+      "description": "A warm, compressible 800-fill-power down jacket for cold, dry days and winter camp. Water-repellent down and a baffled hood; packs into its own stuff sack.",
+      "category": "insulated-jackets",
+      "tags": [
+        "down-jacket",
+        "jacket",
+        "insulated",
+        "down",
+        "winter",
+        "warm",
+        "packable",
+        "800-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "249.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "fill_power": 800,
+        "fill_weight_g": 180,
+        "insulation": "water-repellent goose down (RDS)",
+        "colour": "Black",
+        "size": "XL",
+        "weight_g": 450
+      },
+      "family": "KST-IJ-REVON"
+    },
+    {
+      "sku": "KST-IJ-UNTU-L-GRY",
+      "name": "Untuva Down Vest (Granite Grey, L)",
+      "description": "A light 700-fill down vest for layering under a shell or wearing on crisp mornings. Two zip hand pockets; packs to the size of a water bottle.",
+      "category": "insulated-jackets",
+      "tags": [
+        "vest",
+        "down",
+        "insulated",
+        "layering",
+        "packable",
+        "700-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "119.00",
+      "currency": "EUR",
+      "stock": 40,
+      "attributes": {
+        "fill_power": 700,
+        "fill_weight_g": 90,
+        "insulation": "goose down (RDS)",
+        "colour": "Granite Grey",
+        "size": "L",
+        "weight_g": 230
+      },
+      "family": "KST-IJ-UNTU"
+    },
+    {
+      "sku": "KST-IJ-UNTU-M-GRY",
+      "name": "Untuva Down Vest (Granite Grey, M)",
+      "description": "A light 700-fill down vest for layering under a shell or wearing on crisp mornings. Two zip hand pockets; packs to the size of a water bottle.",
+      "category": "insulated-jackets",
+      "tags": [
+        "vest",
+        "down",
+        "insulated",
+        "layering",
+        "packable",
+        "700-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "119.00",
+      "currency": "EUR",
+      "stock": 39,
+      "attributes": {
+        "fill_power": 700,
+        "fill_weight_g": 90,
+        "insulation": "goose down (RDS)",
+        "colour": "Granite Grey",
+        "size": "M",
+        "weight_g": 220
+      },
+      "family": "KST-IJ-UNTU"
+    },
+    {
+      "sku": "KST-IJ-UNTU-S-GRY",
+      "name": "Untuva Down Vest (Granite Grey, S)",
+      "description": "A light 700-fill down vest for layering under a shell or wearing on crisp mornings. Two zip hand pockets; packs to the size of a water bottle.",
+      "category": "insulated-jackets",
+      "tags": [
+        "vest",
+        "down",
+        "insulated",
+        "layering",
+        "packable",
+        "700-fill"
+      ],
+      "brand": "Kestrel",
+      "price": "119.00",
+      "currency": "EUR",
+      "stock": 32,
+      "attributes": {
+        "fill_power": 700,
+        "fill_weight_g": 90,
+        "insulation": "goose down (RDS)",
+        "colour": "Granite Grey",
+        "size": "S",
+        "weight_g": 210
+      },
+      "family": "KST-IJ-UNTU"
+    },
+    {
+      "sku": "KST-MT-MAJAVA14",
+      "name": "Majava 14 Multitool",
+      "description": "A full-size 14-function multitool with needle-nose pliers, wire cutters, a locking knife blade, saw and screwdriver bits. Lifetime warranty.",
+      "category": "multitools",
+      "tags": [
+        "multitool",
+        "multi-tool",
+        "pliers",
+        "knife",
+        "tool",
+        "14-in-1",
+        "stainless-steel"
+      ],
+      "brand": "Majava Forge",
+      "price": "59.00",
+      "currency": "EUR",
+      "stock": 22,
+      "attributes": {
+        "tools_count": 14,
+        "blade_length_mm": 70,
+        "material": "stainless steel",
+        "locking_blade": true,
+        "weight_g": 195
+      },
+      "family": "KST-MT-MAJAVA14"
+    },
+    {
+      "sku": "KST-MT-MAJAVA18",
+      "name": "Majava Trail 18 Multitool",
+      "description": "A heavy-duty 18-function multitool with one-hand-opening blades, replaceable wire cutters and a bit driver with eight bits. Belt sheath included.",
+      "category": "multitools",
+      "tags": [
+        "multitool",
+        "multi-tool",
+        "pliers",
+        "knife",
+        "heavy-duty",
+        "18-in-1",
+        "one-hand"
+      ],
+      "brand": "Majava Forge",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 11,
+      "attributes": {
+        "tools_count": 18,
+        "blade_length_mm": 75,
+        "material": "stainless steel",
+        "locking_blade": true,
+        "weight_g": 248
+      },
+      "family": "KST-MT-MAJAVA18"
+    },
+    {
+      "sku": "KST-MT-MAJAVA8",
+      "name": "Majava Pocket 8 Multitool",
+      "description": "A compact eight-function keychain multitool with mini pliers, scissors, a small blade and a bottle opener.",
+      "category": "multitools",
+      "tags": [
+        "multitool",
+        "multi-tool",
+        "pocket",
+        "keychain",
+        "pliers",
+        "8-in-1",
+        "compact"
+      ],
+      "brand": "Majava Forge",
+      "price": "34.00",
+      "currency": "EUR",
+      "stock": 44,
+      "attributes": {
+        "tools_count": 8,
+        "blade_length_mm": 45,
+        "material": "stainless steel",
+        "locking_blade": false,
+        "weight_g": 98
+      },
+      "family": "KST-MT-MAJAVA8"
+    },
+    {
+      "sku": "KST-PB-RV10K-BLK",
+      "name": "Revonvolt 10000 USB-C Power Bank (Black)",
+      "description": "A pocketable 10,000 mAh power bank with 20 W USB-C Power Delivery. Charges a phone about twice; one USB-C and one USB-A port.",
+      "category": "power-banks",
+      "tags": [
+        "power-bank",
+        "battery",
+        "usb-c",
+        "usb-pd",
+        "10000mah",
+        "10000",
+        "charger",
+        "portable"
+      ],
+      "brand": "Revonvolt",
+      "price": "34.00",
+      "currency": "EUR",
+      "stock": 103,
+      "attributes": {
+        "capacity_mah": 10000,
+        "output_w": 20,
+        "usb_c": true,
+        "usb_pd": true,
+        "ports": "1x USB-C PD, 1x USB-A",
+        "energy_wh": 37,
+        "weight_g": 210,
+        "colour": "Black"
+      },
+      "family": "KST-PB-RV10K"
+    },
+    {
+      "sku": "KST-PB-RV10K-WHT",
+      "name": "Revonvolt 10000 USB-C Power Bank (White)",
+      "description": "A pocketable 10,000 mAh power bank with 20 W USB-C Power Delivery. Charges a phone about twice; one USB-C and one USB-A port.",
+      "category": "power-banks",
+      "tags": [
+        "power-bank",
+        "battery",
+        "usb-c",
+        "usb-pd",
+        "10000mah",
+        "10000",
+        "charger",
+        "portable"
+      ],
+      "brand": "Revonvolt",
+      "price": "34.00",
+      "currency": "EUR",
+      "stock": 83,
+      "attributes": {
+        "capacity_mah": 10000,
+        "output_w": 20,
+        "usb_c": true,
+        "usb_pd": true,
+        "ports": "1x USB-C PD, 1x USB-A",
+        "energy_wh": 37,
+        "weight_g": 210,
+        "colour": "White"
+      },
+      "family": "KST-PB-RV10K"
+    },
+    {
+      "sku": "KST-PB-RV20K-BLK",
+      "name": "Revonvolt 20000 USB-C PD Power Bank (Black)",
+      "description": "A 20,000 mAh power bank with 45 W USB-C Power Delivery, enough to charge a phone four times or top up a laptop. Two USB-C ports and one USB-A; carry-on friendly at 74 Wh.",
+      "category": "power-banks",
+      "tags": [
+        "power-bank",
+        "battery",
+        "usb-c",
+        "usb-pd",
+        "20000mah",
+        "20000",
+        "charger",
+        "portable",
+        "laptop",
+        "45w"
+      ],
+      "brand": "Revonvolt",
+      "price": "59.00",
+      "currency": "EUR",
+      "stock": 41,
+      "attributes": {
+        "capacity_mah": 20000,
+        "output_w": 45,
+        "usb_c": true,
+        "usb_pd": true,
+        "ports": "2x USB-C PD, 1x USB-A",
+        "energy_wh": 74,
+        "weight_g": 380,
+        "colour": "Black"
+      },
+      "family": "KST-PB-RV20K"
+    },
+    {
+      "sku": "KST-PB-RV20K-GRY",
+      "name": "Revonvolt 20000 USB-C PD Power Bank (Granite Grey)",
+      "description": "A 20,000 mAh power bank with 45 W USB-C Power Delivery, enough to charge a phone four times or top up a laptop. Two USB-C ports and one USB-A; carry-on friendly at 74 Wh.",
+      "category": "power-banks",
+      "tags": [
+        "power-bank",
+        "battery",
+        "usb-c",
+        "usb-pd",
+        "20000mah",
+        "20000",
+        "charger",
+        "portable",
+        "laptop",
+        "45w"
+      ],
+      "brand": "Revonvolt",
+      "price": "59.00",
+      "currency": "EUR",
+      "stock": 87,
+      "attributes": {
+        "capacity_mah": 20000,
+        "output_w": 45,
+        "usb_c": true,
+        "usb_pd": true,
+        "ports": "2x USB-C PD, 1x USB-A",
+        "energy_wh": 74,
+        "weight_g": 380,
+        "colour": "Granite Grey"
+      },
+      "family": "KST-PB-RV20K"
+    },
+    {
+      "sku": "KST-RJ-FJELL-L-BLK",
+      "name": "Fjell 2.5L Rain Jacket (Black, L)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 67,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 360
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-FJELL-L-RED",
+      "name": "Fjell 2.5L Rain Jacket (Lingonberry Red, L)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 49,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Lingonberry Red",
+        "size": "L",
+        "weight_g": 360
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-FJELL-M-BLK",
+      "name": "Fjell 2.5L Rain Jacket (Black, M)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 50,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 345
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-FJELL-M-RED",
+      "name": "Fjell 2.5L Rain Jacket (Lingonberry Red, M)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 52,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Lingonberry Red",
+        "size": "M",
+        "weight_g": 345
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-FJELL-S-BLK",
+      "name": "Fjell 2.5L Rain Jacket (Black, S)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 27,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "S",
+        "weight_g": 330
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-FJELL-XL-BLK",
+      "name": "Fjell 2.5L Rain Jacket (Black, XL)",
+      "description": "A lightweight 2.5-layer waterproof shell for hiking and everyday rain. Fully taped seams, an adjustable hood and pit zips; packs into its own chest pocket.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "hiking",
+        "2.5-layer",
+        "packable",
+        "hood",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 58,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "XL",
+        "weight_g": 375
+      },
+      "family": "KST-RJ-FJELL"
+    },
+    {
+      "sku": "KST-RJ-KAJO-L-BLK",
+      "name": "Kajo 3L Mountain Shell (Black, L)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 34,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 455
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-KAJO-L-ORG",
+      "name": "Kajo 3L Mountain Shell (Signal Orange, L)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 13,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Signal Orange",
+        "size": "L",
+        "weight_g": 455
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-KAJO-M-BLK",
+      "name": "Kajo 3L Mountain Shell (Black, M)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 3,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 440
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-KAJO-M-ORG",
+      "name": "Kajo 3L Mountain Shell (Signal Orange, M)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 16,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Signal Orange",
+        "size": "M",
+        "weight_g": 440
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-KAJO-S-ORG",
+      "name": "Kajo 3L Mountain Shell (Signal Orange, S)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Signal Orange",
+        "size": "S",
+        "weight_g": 420
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-KAJO-XL-ORG",
+      "name": "Kajo 3L Mountain Shell (Signal Orange, XL)",
+      "description": "A durable three-layer mountain shell for year-round alpine use. 28,000 mm waterproof membrane, reinforced shoulders for pack straps and a stiffened, helmet-compatible hood.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "mountain",
+        "alpine",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "279.00",
+      "currency": "EUR",
+      "stock": 6,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "breathability_gm2": 25000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Signal Orange",
+        "size": "XL",
+        "weight_g": 470
+      },
+      "family": "KST-RJ-KAJO"
+    },
+    {
+      "sku": "KST-RJ-MYRSKY-L-RED",
+      "name": "Myrsky Pro 3L Storm Shell (Lingonberry Red, L)",
+      "description": "Kestrel's most protective shell for fell expeditions in sideways rain and sleet. Abrasion-resistant 3-layer fabric, waterproof zips and a storm flap; tested through a Lapland autumn.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "storm",
+        "expedition",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "349.00",
+      "currency": "EUR",
+      "stock": 17,
+      "attributes": {
+        "waterproof_mm": 30000,
+        "breathability_gm2": 30000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Lingonberry Red",
+        "size": "L",
+        "weight_g": 510
+      },
+      "family": "KST-RJ-MYRSKY"
+    },
+    {
+      "sku": "KST-RJ-MYRSKY-M-RED",
+      "name": "Myrsky Pro 3L Storm Shell (Lingonberry Red, M)",
+      "description": "Kestrel's most protective shell for fell expeditions in sideways rain and sleet. Abrasion-resistant 3-layer fabric, waterproof zips and a storm flap; tested through a Lapland autumn.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "storm",
+        "expedition",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "349.00",
+      "currency": "EUR",
+      "stock": 18,
+      "attributes": {
+        "waterproof_mm": 30000,
+        "breathability_gm2": 30000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Lingonberry Red",
+        "size": "M",
+        "weight_g": 495
+      },
+      "family": "KST-RJ-MYRSKY"
+    },
+    {
+      "sku": "KST-RJ-MYRSKY-XL-RED",
+      "name": "Myrsky Pro 3L Storm Shell (Lingonberry Red, XL)",
+      "description": "Kestrel's most protective shell for fell expeditions in sideways rain and sleet. Abrasion-resistant 3-layer fabric, waterproof zips and a storm flap; tested through a Lapland autumn.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "shell",
+        "3-layer",
+        "storm",
+        "expedition",
+        "hardshell",
+        "men"
+      ],
+      "brand": "Kestrel",
+      "price": "349.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "waterproof_mm": 30000,
+        "breathability_gm2": 30000,
+        "layers": "3L",
+        "fit": "regular",
+        "gender": "men",
+        "seams": "fully taped",
+        "colour": "Lingonberry Red",
+        "size": "XL",
+        "weight_g": 525
+      },
+      "family": "KST-RJ-MYRSKY"
+    },
+    {
+      "sku": "KST-RJ-SADE-L-NVY",
+      "name": "Sade Packable Rain Jacket (Navy, L)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 17,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Navy",
+        "size": "L",
+        "weight_g": 260
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-SADE-L-YLW",
+      "name": "Sade Packable Rain Jacket (Cloudberry Yellow, L)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 45,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Cloudberry Yellow",
+        "size": "L",
+        "weight_g": 260
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-SADE-M-NVY",
+      "name": "Sade Packable Rain Jacket (Navy, M)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 62,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Navy",
+        "size": "M",
+        "weight_g": 250
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-SADE-M-YLW",
+      "name": "Sade Packable Rain Jacket (Cloudberry Yellow, M)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 32,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Cloudberry Yellow",
+        "size": "M",
+        "weight_g": 250
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-SADE-S-NVY",
+      "name": "Sade Packable Rain Jacket (Navy, S)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 30,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Navy",
+        "size": "S",
+        "weight_g": 240
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-SADE-XL-NVY",
+      "name": "Sade Packable Rain Jacket (Navy, XL)",
+      "description": "An entry-level packable rain jacket with a 10,000 mm waterproof rating and taped seams. Stuffs into its hood pocket for city commutes and summer hikes.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "packable",
+        "lightweight",
+        "commute",
+        "unisex"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 53,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "breathability_gm2": 10000,
+        "layers": "2L",
+        "fit": "regular",
+        "gender": "unisex",
+        "seams": "taped",
+        "colour": "Navy",
+        "size": "XL",
+        "weight_g": 270
+      },
+      "family": "KST-RJ-SADE"
+    },
+    {
+      "sku": "KST-RJ-VIIMA-L-GRN",
+      "name": "Viima 2.5L Women's Rain Jacket (Forest Green, L)",
+      "description": "A women's-fit 2.5-layer waterproof jacket with a helmet-compatible hood and two-way front zip. Taped seams and a recycled face fabric.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "women",
+        "recycled",
+        "2.5-layer",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "159.00",
+      "currency": "EUR",
+      "stock": 20,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "women's",
+        "gender": "women",
+        "seams": "fully taped",
+        "colour": "Forest Green",
+        "size": "L",
+        "weight_g": 320
+      },
+      "family": "KST-RJ-VIIMA"
+    },
+    {
+      "sku": "KST-RJ-VIIMA-M-GRN",
+      "name": "Viima 2.5L Women's Rain Jacket (Forest Green, M)",
+      "description": "A women's-fit 2.5-layer waterproof jacket with a helmet-compatible hood and two-way front zip. Taped seams and a recycled face fabric.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "women",
+        "recycled",
+        "2.5-layer",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "159.00",
+      "currency": "EUR",
+      "stock": 15,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "women's",
+        "gender": "women",
+        "seams": "fully taped",
+        "colour": "Forest Green",
+        "size": "M",
+        "weight_g": 310
+      },
+      "family": "KST-RJ-VIIMA"
+    },
+    {
+      "sku": "KST-RJ-VIIMA-S-GRN",
+      "name": "Viima 2.5L Women's Rain Jacket (Forest Green, S)",
+      "description": "A women's-fit 2.5-layer waterproof jacket with a helmet-compatible hood and two-way front zip. Taped seams and a recycled face fabric.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "women",
+        "recycled",
+        "2.5-layer",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "159.00",
+      "currency": "EUR",
+      "stock": 13,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "women's",
+        "gender": "women",
+        "seams": "fully taped",
+        "colour": "Forest Green",
+        "size": "S",
+        "weight_g": 300
+      },
+      "family": "KST-RJ-VIIMA"
+    },
+    {
+      "sku": "KST-RJ-VIIMA-XS-GRN",
+      "name": "Viima 2.5L Women's Rain Jacket (Forest Green, XS)",
+      "description": "A women's-fit 2.5-layer waterproof jacket with a helmet-compatible hood and two-way front zip. Taped seams and a recycled face fabric.",
+      "category": "rain-jackets",
+      "tags": [
+        "rain-jacket",
+        "jacket",
+        "waterproof",
+        "rain",
+        "shell",
+        "women",
+        "recycled",
+        "2.5-layer",
+        "hiking"
+      ],
+      "brand": "Kestrel",
+      "price": "159.00",
+      "currency": "EUR",
+      "stock": 45,
+      "attributes": {
+        "waterproof_mm": 20000,
+        "breathability_gm2": 15000,
+        "layers": "2.5L",
+        "fit": "women's",
+        "gender": "women",
+        "seams": "fully taped",
+        "colour": "Forest Green",
+        "size": "XS",
+        "weight_g": 290
+      },
+      "family": "KST-RJ-VIIMA"
+    },
+    {
+      "sku": "KST-SB-TALVI-LONG",
+      "name": "Talvi -15 Winter Sleeping Bag (Long)",
+      "description": "A warm winter mummy bag rated to -15 °C for snow camping in Lapland. Box-baffled 800-fill down and a full-length insulated zip baffle.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "down",
+        "winter",
+        "mummy",
+        "4-season",
+        "expedition"
+      ],
+      "brand": "Kestrel",
+      "price": "479.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "temp_rating_c": -15,
+        "comfort_c": -9,
+        "fill_power": 800,
+        "shape": "mummy",
+        "size": "Long",
+        "weight_g": 1590
+      },
+      "family": "KST-SB-TALVI"
+    },
+    {
+      "sku": "KST-SB-TALVI-REG",
+      "name": "Talvi -15 Winter Sleeping Bag (Regular)",
+      "description": "A warm winter mummy bag rated to -15 °C for snow camping in Lapland. Box-baffled 800-fill down and a full-length insulated zip baffle.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "down",
+        "winter",
+        "mummy",
+        "4-season",
+        "expedition"
+      ],
+      "brand": "Kestrel",
+      "price": "449.00",
+      "currency": "EUR",
+      "stock": 8,
+      "attributes": {
+        "temp_rating_c": -15,
+        "comfort_c": -9,
+        "fill_power": 800,
+        "shape": "mummy",
+        "size": "Regular",
+        "weight_g": 1480
+      },
+      "family": "KST-SB-TALVI"
+    },
+    {
+      "sku": "KST-SB-UNIM5-LONG",
+      "name": "Uni -5 Down Sleeping Bag (Long)",
+      "description": "A 750-fill down mummy bag rated to -5 °C (limit) for three-season trips. Draft collar, anti-snag zip and a compression sack.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "down",
+        "mummy",
+        "3-season",
+        "backpacking"
+      ],
+      "brand": "Kestrel",
+      "price": "319.00",
+      "currency": "EUR",
+      "stock": 5,
+      "attributes": {
+        "temp_rating_c": -5,
+        "comfort_c": 0,
+        "fill_power": 750,
+        "shape": "mummy",
+        "size": "Long",
+        "weight_g": 960
+      },
+      "family": "KST-SB-UNIM5"
+    },
+    {
+      "sku": "KST-SB-UNIM5-REG",
+      "name": "Uni -5 Down Sleeping Bag (Regular)",
+      "description": "A 750-fill down mummy bag rated to -5 °C (limit) for three-season trips. Draft collar, anti-snag zip and a compression sack.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "down",
+        "mummy",
+        "3-season",
+        "backpacking"
+      ],
+      "brand": "Kestrel",
+      "price": "299.00",
+      "currency": "EUR",
+      "stock": 8,
+      "attributes": {
+        "temp_rating_c": -5,
+        "comfort_c": 0,
+        "fill_power": 750,
+        "shape": "mummy",
+        "size": "Regular",
+        "weight_g": 890
+      },
+      "family": "KST-SB-UNIM5"
+    },
+    {
+      "sku": "KST-SB-UNIP5-LONG",
+      "name": "Uni +5 Synthetic Summer Bag (Long)",
+      "description": "A light synthetic sleeping bag for summer hikes and hut trips. Stays warm when damp and zips together with a second bag.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "synthetic",
+        "summer",
+        "lightweight",
+        "hut"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 38,
+      "attributes": {
+        "temp_rating_c": 5,
+        "comfort_c": 10,
+        "insulation": "synthetic",
+        "shape": "mummy",
+        "size": "Long",
+        "weight_g": 880
+      },
+      "family": "KST-SB-UNIP5"
+    },
+    {
+      "sku": "KST-SB-UNIP5-REG",
+      "name": "Uni +5 Synthetic Summer Bag (Regular)",
+      "description": "A light synthetic sleeping bag for summer hikes and hut trips. Stays warm when damp and zips together with a second bag.",
+      "category": "sleeping-bags",
+      "tags": [
+        "sleeping-bag",
+        "synthetic",
+        "summer",
+        "lightweight",
+        "hut"
+      ],
+      "brand": "Kestrel",
+      "price": "119.00",
+      "currency": "EUR",
+      "stock": 27,
+      "attributes": {
+        "temp_rating_c": 5,
+        "comfort_c": 10,
+        "insulation": "synthetic",
+        "shape": "mummy",
+        "size": "Regular",
+        "weight_g": 820
+      },
+      "family": "KST-SB-UNIP5"
+    },
+    {
+      "sku": "KST-SM-LEPOAIR-LONG",
+      "name": "Lepo Insulated Air Mat (Long)",
+      "description": "An insulated air mat with an R-value of 4.2 for three-season and mild winter use. 7 cm thick, quiet fabric and a pump sack included.",
+      "category": "sleeping-mats",
+      "tags": [
+        "sleeping-mat",
+        "air-mat",
+        "insulated",
+        "pad",
+        "backpacking",
+        "lightweight"
+      ],
+      "brand": "Kestrel",
+      "price": "144.00",
+      "currency": "EUR",
+      "stock": 13,
+      "attributes": {
+        "r_value": 4.2,
+        "thickness_cm": 7,
+        "size": "Long",
+        "weight_g": 560
+      },
+      "family": "KST-SM-LEPOAIR"
+    },
+    {
+      "sku": "KST-SM-LEPOAIR-REG",
+      "name": "Lepo Insulated Air Mat (Regular)",
+      "description": "An insulated air mat with an R-value of 4.2 for three-season and mild winter use. 7 cm thick, quiet fabric and a pump sack included.",
+      "category": "sleeping-mats",
+      "tags": [
+        "sleeping-mat",
+        "air-mat",
+        "insulated",
+        "pad",
+        "backpacking",
+        "lightweight"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 17,
+      "attributes": {
+        "r_value": 4.2,
+        "thickness_cm": 7,
+        "size": "Regular",
+        "weight_g": 480
+      },
+      "family": "KST-SM-LEPOAIR"
+    },
+    {
+      "sku": "KST-SM-LEPOSI-REG",
+      "name": "Lepo Self-Inflating Mat (Regular)",
+      "description": "A durable self-inflating foam mat for car camping and hut trips. 5 cm of open-cell foam with a dual valve.",
+      "category": "sleeping-mats",
+      "tags": [
+        "sleeping-mat",
+        "self-inflating",
+        "foam",
+        "pad",
+        "camping"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 36,
+      "attributes": {
+        "r_value": 3.5,
+        "thickness_cm": 5,
+        "weight_g": 1150,
+        "size": "Regular"
+      },
+      "family": "KST-SM-LEPOSI"
+    },
+    {
+      "sku": "KST-TN-KOTA2-GRN",
+      "name": "Kota 2 Ultralight Tent (Forest Green)",
+      "description": "A freestanding two-person, three-season tent weighing 1.45 kg. Two doors, two vestibules and a 3,000 mm flysheet with taped seams.",
+      "category": "tents",
+      "tags": [
+        "tent",
+        "2-person",
+        "ultralight",
+        "freestanding",
+        "3-season",
+        "backpacking"
+      ],
+      "brand": "Kestrel",
+      "price": "389.00",
+      "currency": "EUR",
+      "stock": 4,
+      "attributes": {
+        "persons": 2,
+        "seasons": 3,
+        "waterproof_mm": 3000,
+        "weight_g": 1450,
+        "doors": 2,
+        "colour": "Forest Green"
+      },
+      "family": "KST-TN-KOTA2"
+    },
+    {
+      "sku": "KST-TN-KOTA2-SND",
+      "name": "Kota 2 Ultralight Tent (Sand)",
+      "description": "A freestanding two-person, three-season tent weighing 1.45 kg. Two doors, two vestibules and a 3,000 mm flysheet with taped seams.",
+      "category": "tents",
+      "tags": [
+        "tent",
+        "2-person",
+        "ultralight",
+        "freestanding",
+        "3-season",
+        "backpacking"
+      ],
+      "brand": "Kestrel",
+      "price": "389.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "persons": 2,
+        "seasons": 3,
+        "waterproof_mm": 3000,
+        "weight_g": 1450,
+        "doors": 2,
+        "colour": "Sand"
+      },
+      "family": "KST-TN-KOTA2"
+    },
+    {
+      "sku": "KST-TN-KOTA3-GRN",
+      "name": "Kota 3 Trekking Tent (Forest Green)",
+      "description": "A roomy three-person tunnel tent for family trips and windy fells. Pitches fly-first in the rain; 4,000 mm flysheet.",
+      "category": "tents",
+      "tags": [
+        "tent",
+        "3-person",
+        "tunnel",
+        "3-season",
+        "family",
+        "trekking"
+      ],
+      "brand": "Kestrel",
+      "price": "459.00",
+      "currency": "EUR",
+      "stock": 15,
+      "attributes": {
+        "persons": 3,
+        "seasons": 3,
+        "waterproof_mm": 4000,
+        "weight_g": 2350,
+        "doors": 2,
+        "colour": "Forest Green"
+      },
+      "family": "KST-TN-KOTA3"
+    },
+    {
+      "sku": "KST-TR-KAJO-L-BLK",
+      "name": "Kajo 3L Shell Trousers (Black, L)",
+      "description": "Three-layer mountain shell trousers to pair with the Kajo jacket. Reinforced inner ankles, full side zips and braces loops.",
+      "category": "trousers",
+      "tags": [
+        "shell-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "3-layer",
+        "mountain",
+        "hardshell"
+      ],
+      "brand": "Kestrel",
+      "price": "229.00",
+      "currency": "EUR",
+      "stock": 23,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "layers": "3L",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 440
+      },
+      "family": "KST-TR-KAJO"
+    },
+    {
+      "sku": "KST-TR-KAJO-M-BLK",
+      "name": "Kajo 3L Shell Trousers (Black, M)",
+      "description": "Three-layer mountain shell trousers to pair with the Kajo jacket. Reinforced inner ankles, full side zips and braces loops.",
+      "category": "trousers",
+      "tags": [
+        "shell-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "3-layer",
+        "mountain",
+        "hardshell"
+      ],
+      "brand": "Kestrel",
+      "price": "229.00",
+      "currency": "EUR",
+      "stock": 18,
+      "attributes": {
+        "waterproof_mm": 28000,
+        "layers": "3L",
+        "seams": "fully taped",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 420
+      },
+      "family": "KST-TR-KAJO"
+    },
+    {
+      "sku": "KST-TR-POLKU-L-OLV",
+      "name": "Polku Stretch Hiking Trousers (Olive, L)",
+      "description": "Four-way stretch hiking trousers with a water-repellent finish and articulated knees. Zip thigh pocket and adjustable hems that fit over boots.",
+      "category": "trousers",
+      "tags": [
+        "trousers",
+        "pants",
+        "hiking",
+        "stretch",
+        "water-repellent",
+        "softshell"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 33,
+      "attributes": {
+        "material": "stretch polyamide",
+        "water_repellent": true,
+        "colour": "Olive",
+        "size": "L",
+        "weight_g": 390
+      },
+      "family": "KST-TR-POLKU"
+    },
+    {
+      "sku": "KST-TR-POLKU-M-OLV",
+      "name": "Polku Stretch Hiking Trousers (Olive, M)",
+      "description": "Four-way stretch hiking trousers with a water-repellent finish and articulated knees. Zip thigh pocket and adjustable hems that fit over boots.",
+      "category": "trousers",
+      "tags": [
+        "trousers",
+        "pants",
+        "hiking",
+        "stretch",
+        "water-repellent",
+        "softshell"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 43,
+      "attributes": {
+        "material": "stretch polyamide",
+        "water_repellent": true,
+        "colour": "Olive",
+        "size": "M",
+        "weight_g": 375
+      },
+      "family": "KST-TR-POLKU"
+    },
+    {
+      "sku": "KST-TR-POLKU-S-OLV",
+      "name": "Polku Stretch Hiking Trousers (Olive, S)",
+      "description": "Four-way stretch hiking trousers with a water-repellent finish and articulated knees. Zip thigh pocket and adjustable hems that fit over boots.",
+      "category": "trousers",
+      "tags": [
+        "trousers",
+        "pants",
+        "hiking",
+        "stretch",
+        "water-repellent",
+        "softshell"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 45,
+      "attributes": {
+        "material": "stretch polyamide",
+        "water_repellent": true,
+        "colour": "Olive",
+        "size": "S",
+        "weight_g": 360
+      },
+      "family": "KST-TR-POLKU"
+    },
+    {
+      "sku": "KST-TR-POLKU-XL-OLV",
+      "name": "Polku Stretch Hiking Trousers (Olive, XL)",
+      "description": "Four-way stretch hiking trousers with a water-repellent finish and articulated knees. Zip thigh pocket and adjustable hems that fit over boots.",
+      "category": "trousers",
+      "tags": [
+        "trousers",
+        "pants",
+        "hiking",
+        "stretch",
+        "water-repellent",
+        "softshell"
+      ],
+      "brand": "Kestrel",
+      "price": "89.00",
+      "currency": "EUR",
+      "stock": 47,
+      "attributes": {
+        "material": "stretch polyamide",
+        "water_repellent": true,
+        "colour": "Olive",
+        "size": "XL",
+        "weight_g": 405
+      },
+      "family": "KST-TR-POLKU"
+    },
+    {
+      "sku": "KST-TR-SADE-L-BLK",
+      "name": "Sade Rain Trousers (Black, L)",
+      "description": "Packable 10,000 mm waterproof over-trousers with full-length side zips, so you can pull them on over boots.",
+      "category": "trousers",
+      "tags": [
+        "rain-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "rain",
+        "overtrousers",
+        "packable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 28,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "layers": "2.5L",
+        "seams": "taped",
+        "colour": "Black",
+        "size": "L",
+        "weight_g": 270
+      },
+      "family": "KST-TR-SADE"
+    },
+    {
+      "sku": "KST-TR-SADE-M-BLK",
+      "name": "Sade Rain Trousers (Black, M)",
+      "description": "Packable 10,000 mm waterproof over-trousers with full-length side zips, so you can pull them on over boots.",
+      "category": "trousers",
+      "tags": [
+        "rain-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "rain",
+        "overtrousers",
+        "packable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 43,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "layers": "2.5L",
+        "seams": "taped",
+        "colour": "Black",
+        "size": "M",
+        "weight_g": 260
+      },
+      "family": "KST-TR-SADE"
+    },
+    {
+      "sku": "KST-TR-SADE-S-BLK",
+      "name": "Sade Rain Trousers (Black, S)",
+      "description": "Packable 10,000 mm waterproof over-trousers with full-length side zips, so you can pull them on over boots.",
+      "category": "trousers",
+      "tags": [
+        "rain-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "rain",
+        "overtrousers",
+        "packable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 8,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "layers": "2.5L",
+        "seams": "taped",
+        "colour": "Black",
+        "size": "S",
+        "weight_g": 250
+      },
+      "family": "KST-TR-SADE"
+    },
+    {
+      "sku": "KST-TR-SADE-XL-BLK",
+      "name": "Sade Rain Trousers (Black, XL)",
+      "description": "Packable 10,000 mm waterproof over-trousers with full-length side zips, so you can pull them on over boots.",
+      "category": "trousers",
+      "tags": [
+        "rain-trousers",
+        "trousers",
+        "pants",
+        "waterproof",
+        "rain",
+        "overtrousers",
+        "packable"
+      ],
+      "brand": "Kestrel",
+      "price": "79.00",
+      "currency": "EUR",
+      "stock": 46,
+      "attributes": {
+        "waterproof_mm": 10000,
+        "layers": "2.5L",
+        "seams": "taped",
+        "colour": "Black",
+        "size": "XL",
+        "weight_g": 280
+      },
+      "family": "KST-TR-SADE"
+    },
+    {
+      "sku": "KST-TS-GRIP-41-GRY",
+      "name": "Routa Grip Waterproof Trail Shoe (Granite Grey, EU 41)",
+      "description": "Waterproof low-cut trail shoe for wet autumn trails and slush. Membrane lining, toe bumper and an aggressive winter-ready outsole.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "waterproof",
+        "trail",
+        "hiking",
+        "winter"
+      ],
+      "brand": "Routa Footwear",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 24,
+      "attributes": {
+        "waterproof": true,
+        "drop_mm": 8,
+        "lug_depth_mm": 4,
+        "weight_g_pair": 720,
+        "colour": "Granite Grey",
+        "size": "EU 41"
+      },
+      "family": "KST-TS-GRIP"
+    },
+    {
+      "sku": "KST-TS-GRIP-42-GRY",
+      "name": "Routa Grip Waterproof Trail Shoe (Granite Grey, EU 42)",
+      "description": "Waterproof low-cut trail shoe for wet autumn trails and slush. Membrane lining, toe bumper and an aggressive winter-ready outsole.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "waterproof",
+        "trail",
+        "hiking",
+        "winter"
+      ],
+      "brand": "Routa Footwear",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 17,
+      "attributes": {
+        "waterproof": true,
+        "drop_mm": 8,
+        "lug_depth_mm": 4,
+        "weight_g_pair": 720,
+        "colour": "Granite Grey",
+        "size": "EU 42"
+      },
+      "family": "KST-TS-GRIP"
+    },
+    {
+      "sku": "KST-TS-GRIP-43-GRY",
+      "name": "Routa Grip Waterproof Trail Shoe (Granite Grey, EU 43)",
+      "description": "Waterproof low-cut trail shoe for wet autumn trails and slush. Membrane lining, toe bumper and an aggressive winter-ready outsole.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "waterproof",
+        "trail",
+        "hiking",
+        "winter"
+      ],
+      "brand": "Routa Footwear",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 25,
+      "attributes": {
+        "waterproof": true,
+        "drop_mm": 8,
+        "lug_depth_mm": 4,
+        "weight_g_pair": 720,
+        "colour": "Granite Grey",
+        "size": "EU 43"
+      },
+      "family": "KST-TS-GRIP"
+    },
+    {
+      "sku": "KST-TS-GRIP-44-GRY",
+      "name": "Routa Grip Waterproof Trail Shoe (Granite Grey, EU 44)",
+      "description": "Waterproof low-cut trail shoe for wet autumn trails and slush. Membrane lining, toe bumper and an aggressive winter-ready outsole.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "waterproof",
+        "trail",
+        "hiking",
+        "winter"
+      ],
+      "brand": "Routa Footwear",
+      "price": "149.00",
+      "currency": "EUR",
+      "stock": 27,
+      "attributes": {
+        "waterproof": true,
+        "drop_mm": 8,
+        "lug_depth_mm": 4,
+        "weight_g_pair": 720,
+        "colour": "Granite Grey",
+        "size": "EU 44"
+      },
+      "family": "KST-TS-GRIP"
+    },
+    {
+      "sku": "KST-TS-VAUHTI-41-BLU",
+      "name": "Vauhti Trail Running Shoe (Fjord Blue, EU 41)",
+      "description": "A light, responsive trail runner with a 6 mm drop and 5 mm lugs for forest singletrack. Breathable mesh upper that drains fast.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "trail-running",
+        "running",
+        "lightweight",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 0,
+      "attributes": {
+        "waterproof": false,
+        "drop_mm": 6,
+        "lug_depth_mm": 5,
+        "weight_g_pair": 560,
+        "colour": "Fjord Blue",
+        "size": "EU 41"
+      },
+      "family": "KST-TS-VAUHTI"
+    },
+    {
+      "sku": "KST-TS-VAUHTI-42-BLU",
+      "name": "Vauhti Trail Running Shoe (Fjord Blue, EU 42)",
+      "description": "A light, responsive trail runner with a 6 mm drop and 5 mm lugs for forest singletrack. Breathable mesh upper that drains fast.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "trail-running",
+        "running",
+        "lightweight",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 28,
+      "attributes": {
+        "waterproof": false,
+        "drop_mm": 6,
+        "lug_depth_mm": 5,
+        "weight_g_pair": 560,
+        "colour": "Fjord Blue",
+        "size": "EU 42"
+      },
+      "family": "KST-TS-VAUHTI"
+    },
+    {
+      "sku": "KST-TS-VAUHTI-43-BLU",
+      "name": "Vauhti Trail Running Shoe (Fjord Blue, EU 43)",
+      "description": "A light, responsive trail runner with a 6 mm drop and 5 mm lugs for forest singletrack. Breathable mesh upper that drains fast.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "trail-running",
+        "running",
+        "lightweight",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 25,
+      "attributes": {
+        "waterproof": false,
+        "drop_mm": 6,
+        "lug_depth_mm": 5,
+        "weight_g_pair": 560,
+        "colour": "Fjord Blue",
+        "size": "EU 43"
+      },
+      "family": "KST-TS-VAUHTI"
+    },
+    {
+      "sku": "KST-TS-VAUHTI-44-BLU",
+      "name": "Vauhti Trail Running Shoe (Fjord Blue, EU 44)",
+      "description": "A light, responsive trail runner with a 6 mm drop and 5 mm lugs for forest singletrack. Breathable mesh upper that drains fast.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "trail-running",
+        "running",
+        "lightweight",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 21,
+      "attributes": {
+        "waterproof": false,
+        "drop_mm": 6,
+        "lug_depth_mm": 5,
+        "weight_g_pair": 560,
+        "colour": "Fjord Blue",
+        "size": "EU 44"
+      },
+      "family": "KST-TS-VAUHTI"
+    },
+    {
+      "sku": "KST-TS-VAUHTI-45-BLU",
+      "name": "Vauhti Trail Running Shoe (Fjord Blue, EU 45)",
+      "description": "A light, responsive trail runner with a 6 mm drop and 5 mm lugs for forest singletrack. Breathable mesh upper that drains fast.",
+      "category": "trail-shoes",
+      "tags": [
+        "trail-shoes",
+        "shoes",
+        "trail-running",
+        "running",
+        "lightweight",
+        "breathable"
+      ],
+      "brand": "Kestrel",
+      "price": "129.00",
+      "currency": "EUR",
+      "stock": 28,
+      "attributes": {
+        "waterproof": false,
+        "drop_mm": 6,
+        "lug_depth_mm": 5,
+        "weight_g_pair": 560,
+        "colour": "Fjord Blue",
+        "size": "EU 45"
+      },
+      "family": "KST-TS-VAUHTI"
+    }
+  ]
+}

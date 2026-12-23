@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/ChallengeResponse.schema.json",
+  "$defs": {
+    "Signature": {
+      "additionalProperties": true,
+      "properties": {
+        "alg": {
+          "const": "Ed25519",
+          "default": "Ed25519",
+          "title": "Alg",
+          "type": "string"
+        },
+        "kid": {
+          "title": "Kid",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kid",
+        "value"
+      ],
+      "title": "Signature",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "Signed by the vendor key to prove key possession during registry verification.\n\n``mcp_endpoint`` comes from the vendor's **own configuration**, never from the request: a\nregistry rejects responses whose endpoint differs from the one being verified, which defeats an\nattacker who relays the challenge to the genuine vendor (R0-01).",
+  "properties": {
+    "object": {
+      "const": "challenge_response",
+      "default": "challenge_response",
+      "title": "Object",
+      "type": "string"
+    },
+    "vendor_id": {
+      "title": "Vendor Id",
+      "type": "string"
+    },
+    "nonce": {
+      "title": "Nonce",
+      "type": "string"
+    },
+    "purpose": {
+      "const": "ashre-registry-verification",
+      "default": "ashre-registry-verification",
+      "title": "Purpose",
+      "type": "string"
+    },
+    "mcp_endpoint": {
+      "title": "Mcp Endpoint",
+      "type": "string"
+    },
+    "audience": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audience"
+    },
+    "signed_at": {
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+      "title": "Signed At",
+      "type": "string"
+    },
+    "signature": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Signature"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "vendor_id",
+    "nonce",
+    "mcp_endpoint",
+    "signed_at"
+  ],
+  "title": "ChallengeResponse",
+  "type": "object",
+  "x-ashre-kind": "output",
+  "x-ashre-signed": true
+}

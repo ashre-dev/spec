@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/QuoteIssueReason.schema.json",
+  "enum": [
+    "not_found",
+    "not_purchasable",
+    "insufficient_stock",
+    "ships_to_unsupported",
+    "quantity_limit"
+  ],
+  "title": "QuoteIssueReason",
+  "type": "string",
+  "x-ashre-kind": "enum",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ashre.dev/schemas/0.2.0/CatalogChangesParams.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "since_version": {
+      "minimum": 0,
+      "title": "Since Version",
+      "type": "integer"
+    },
+    "limit": {
+      "default": 500,
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "since_version"
+  ],
+  "title": "CatalogChangesParams",
+  "type": "object",
+  "x-ashre-kind": "input",
+  "x-ashre-signed": false
+}

@@ -1,0 +1,29 @@
+# ASHRE platform v0.2 reference network.
+#   docker compose -f docker-compose.platform.yml up --build
+#   console:  http://localhost:8000
+#   registry: http://localhost:8100   PSP simulator: http://localhost:8101
+#   vendors:  http://localhost:8201/mcp (Kestrel Outdoor), http://localhost:8202/mcp (Voltline Components)
+# Development configuration: vendors accept private callback URLs and the registry accepts private
+# vendor URLs, because everything runs inside one container on loopback.
+services:
+  ashre:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    ports:
+      - "8000:8000"
+      - "8100:8100"
+      - "8101:8101"
+      - "8201:8201"
+      - "8202:8202"
+    volumes:
+      - ashre-var:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  ashre-var:
