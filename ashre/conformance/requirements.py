@@ -13,7 +13,7 @@ REQUIREMENTS: tuple[tuple[str, str, str, str, str], ...] = (
     ('ASHRE-CONV-003', 'MUST', 'Vendor', 'One currency: product, quote and access currencies equal the manifest currency.', 'P/A'),
     ('ASHRE-CONV-004', 'MUST', 'Vendor', 'Timestamps are UTC ending in Z.', 'P/A'),
     ('ASHRE-CONV-005', 'MUST', 'Vendor', 'Generated ids are prefixed and unguessable; tokens carry ≥ 256 bits.', 'A'),
-    ('ASHRE-CONV-006', 'MUST', 'Vendor', 'SKUs match the pattern and are never reused.', 'P'),
+    ('ASHRE-CONV-006', 'MUST', 'Vendor', 'SKUs match the pattern and are never reused.', 'A'),
     ('ASHRE-CONV-007', 'MUST', 'Vendor', 'Unknown input fields are rejected.', 'A'),
     ('ASHRE-CONV-008', 'MUST', 'Buyer', 'Unknown output fields are kept for verification.', 'B'),
     ('ASHRE-CONV-009', 'MUST', 'Vendor', 'Amount inputs accept only plain ASCII decimals.', 'M'),

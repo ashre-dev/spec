@@ -1068,7 +1068,7 @@ Schema in `spec/schemas/`.
 | ASHRE-CONV-003 | MUST | Vendor | One currency: product, quote and access currencies equal the manifest `currency`. | Compare currencies across `catalog_info`, products, quotes, challenge. (P/A) |
 | ASHRE-CONV-004 | MUST | Vendor | Timestamps are UTC ending in `Z`. | Regex `Z$` on every timestamp field received. (P/A) |
 | ASHRE-CONV-005 | MUST | Vendor | Generated ids are prefixed and unguessable; tokens carry ≥ 256 bits. | Two quotes: `^qt_[0-9a-f]{24}$` (likewise `rsv_`, `ord_`, `rcpt_`), ids differ; `access_token` and `order_token` have ≥ 43 URL-safe characters of payload. (A) |
-| ASHRE-CONV-006 | MUST | Vendor | SKUs match the pattern and are never reused. | Assert pattern on all listed SKUs; across two runs, a SKU's `created_at` never changes. (P) |
+| ASHRE-CONV-006 | MUST | Vendor | SKUs match the pattern and are never reused. | Assert pattern on all listed SKUs (listing is gated, so this needs paid access); across two runs, a SKU's `created_at` never changes. (A) |
 | ASHRE-CONV-007 | MUST | Vendor | Unknown input fields are rejected. | `search_products {"surprise": 1}` → `-32602`. (A) |
 | ASHRE-CONV-008 | MUST | Buyer | Unknown output fields are kept for verification. | Feed the buyer a quote with an extra field signed by a test key; it verifies. (B) |
 | ASHRE-CONV-009 | MUST | Vendor | Amount inputs accept only plain ASCII decimals. | Admin `POST /admin/products` with prices `1E2`, `+5`, `-0.00`, `1_000`, `١٢`, `1.234` → 4xx each. (M) |
@@ -1160,7 +1160,7 @@ Schema in `spec/schemas/`.
 | ASHRE-TOOL-001 | MUST | Vendor | `catalog_info` is free. | Call without token → success. (P) |
 | ASHRE-TOOL-002 | MUST | Vendor | `catalog_info` identity and terms equal the manifest. | (P) |
 | ASHRE-TOOL-003 | MUST | Vendor | `catalog_info.catalog` is live. | Equal to the digest of a full listing. (A) |
-| ASHRE-TOOL-004 | MUST | Vendor | `redeem_access` verifies the access payment. | Wrong amount → `payment_invalid` (`mismatched` ∋ `amount`); another vendor's account → `payment_invalid`; `purpose=order` → `payment_invalid`; method not in `payment.methods` → `payment_invalid` (`method`); declined card → `payment_failed`; unsettled bank transfer → `payment_not_settled`; correct payment → grant. (A) |
+| ASHRE-TOOL-004 | MUST | Vendor | `redeem_access` verifies the access payment. | Wrong amount → `payment_invalid` (`mismatched` ∋ `amount`); another vendor's account → `payment_invalid`; `purpose=order` → `payment_invalid`; method not in the instant subset of `payment.methods` (e.g. a bank transfer) → `payment_invalid` (`method`); declined card → `payment_failed`; correct payment → grant. (A) |
 | ASHRE-TOOL-005 | MUST | Vendor | Payment references redeem once. | Redeem the same reference twice → `payment_reused`. (A) |
 | ASHRE-TOOL-006 | MUST | Vendor | Grant format and expiry. | `^at_[A-Za-z0-9_-]{43}$`; `expires_at` ≈ now + `token_ttl_seconds` (±60 s). (A) |
 | ASHRE-TOOL-007 | MUST | Vendor | `page_size` ≤ 50. | 51 → `-32602`. (A) |
@@ -1230,7 +1230,7 @@ Schema in `spec/schemas/`.
 | ASHRE-CHK-009 | MUST | Vendor | Refund backstop. | Pay for a quote without reserving; merchant sets the SKU's stock to 0; checkout → `insufficient_stock` with `details.refunded: true`; the PSP intent is `refunded`. (A+M) |
 | ASHRE-CHK-010 | MUST | Vendor | Order payments are bound to the token's payer. | Pay the order with a different `payer_id` than the access payment → `payment_invalid` (`mismatched` ∋ `payer_id`). (A) |
 | ASHRE-CHK-011 | MUST | Vendor | Order payments use an accepted method. | Pay with a method not in `payment.methods` → `payment_invalid` (`method`). (A, simulator; skipped if all methods accepted) |
-| ASHRE-CHK-012 | MUST | Vendor | Callback URL policy. | `callback_url` `http://127.0.0.1:9/x`, `http://169.254.169.254/`, `http://user:pw@example.com/` and `ftp://example.com/` → `invalid_request` (vendor not in dev-allow mode). (A) |
+| ASHRE-CHK-012 | MUST | Vendor | Callback URL policy. | `callback_url` `http://127.0.0.1:9/x`, `http://169.254.169.254/`, `http://user:pw@example.com/` and `ftp://example.com/` → refused: `invalid_request`, or JSON-RPC `-32602` when the URL already fails parameter validation (credentials, non-http schemes). Vendor not in dev-allow mode. (A) |
 | ASHRE-CHK-013 | MUST | Vendor | Failed pending payments cancel the order and release stock. | Bank transfer → `pending_payment`; simulator fails the intent; `order_status` → `cancelled`, `available` restored. (A, simulator) |
 | ASHRE-CHK-014 | MUST | Vendor | `status_sequence` equals `len(status_history)`. | Checkout → `status_sequence` 1 with one history entry; after each merchant status change, `order_status` shows both incremented. (A+M) |
 
