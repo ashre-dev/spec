@@ -33,6 +33,8 @@ class ConformanceReport:
     started_at: str | None = None
     finished_at: str | None = None
     results: list[CheckResult] = field(default_factory=list)
+    side_effects: list[str] = field(default_factory=list)
+    """What an active run left behind (payments, orders, reservations)."""
 
     def by_id(self, requirement_id: str) -> CheckResult:
         for r in self.results:
@@ -60,6 +62,7 @@ class ConformanceReport:
     def to_dict(self) -> dict[str, Any]:
         return {"mcp_url": self.mcp_url, "vendor_id": self.vendor_id, "started_at": self.started_at,
                 "finished_at": self.finished_at, "summary": self.summary(), "ok": self.ok,
+                "side_effects": list(self.side_effects),
                 "results": [r.to_dict() for r in self.results]}
 
     def to_markdown(self) -> str:
@@ -70,6 +73,8 @@ class ConformanceReport:
                  f"- Run: {self.started_at or '?'} → {self.finished_at or '?'}",
                  f"- Result: **{'PASS' if self.ok else 'FAIL'}** — {s['pass']} pass, {s['fail']} fail, "
                  f"{s['skip']} skip ({s['total']} requirements)", ""]
+        if self.side_effects:
+            lines += ["## Side effects of this run", ""] + [f"- {e}" for e in self.side_effects] + [""]
         if self.failures():
             lines += ["## Failures", ""]
             lines += [f"- **{r.id}** {r.title} — {r.detail}" for r in self.failures()]

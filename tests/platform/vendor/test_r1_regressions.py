@@ -112,7 +112,7 @@ async def test_concurrent_checkouts_with_one_payment_never_both_confirm_and_refu
     """probe_race.py: the payer holds all stock, pays once, then fires checkouts with and without the
     reservation at the same time. Whatever the interleaving, the payment ends either in exactly one
     confirmed order or refunded, never both."""
-    h = make_harness()
+    h = make_harness(max_held_share_per_product=1.0)
     quote = h.quote({"STOVE-01": 20}, payer="mallory")
     reservation = h.service.reserve(quote["quote_id"], "mallory")
     payment = h.pay_order(quote, "mallory")
@@ -137,7 +137,7 @@ async def test_concurrent_checkouts_with_one_payment_never_both_confirm_and_refu
 
 async def test_a_checkout_racing_an_in_flight_refund_is_refused_with_payment_reused(make_harness):
     """Deterministic interleaving: A's refund is held open while B checks out with the reservation."""
-    h = make_harness()
+    h = make_harness(max_held_share_per_product=1.0)
     quote = h.quote({"STOVE-01": 20}, payer="mallory")
     reservation = h.service.reserve(quote["quote_id"], "mallory")
     payment = h.pay_order(quote, "mallory")
@@ -185,10 +185,12 @@ async def test_merchant_cancel_of_a_pending_bank_transfer_refunds_it_when_it_set
     body = (await h.admin("POST", f"/admin/orders/{order['order_id']}/status", json={"status": "cancelled"})).json()
     assert body["refund"]["refund_on_settle"] is True and body["refund"]["refunded"] is False
     h.ledger.settle(order["payment_reference"])
-    # processed lazily on order traffic, or by the maintenance endpoint
+    # processed lazily on order traffic (rate-limited: at most once a minute, with backoff) ...
+    h.clock.advance(seconds=121)
     status = await h.service.order_status(order["order_id"], order["order_token"])
     assert status["status"] == "cancelled"
     assert h.ledger.intents[order["payment_reference"]].status == PaymentIntentStatus.REFUNDED
+    # ... and by the maintenance endpoint
     out = (await h.admin("POST", "/admin/maintenance/refunds")).json()
     assert out["due"] == 0
     listing = (await h.admin("GET", "/admin/refunds")).json()
@@ -235,17 +237,16 @@ async def test_challenges_list_only_instant_methods_and_bank_transfer_access_is_
                                  "http://0177.0.0.1/cb", "http://[::ffff:7f00:1]/cb"])
 async def test_loopback_in_shorthand_spellings_is_refused(h, url):
     quote = h.quote({"STOVE-01": 1})
-    err = await error_of(h.service.checkout(h.checkout_params(quote, h.pay_order(quote).id, callback_url=url),
-                                            "buyer-1"))
-    assert err.code == ErrorCode.INVALID_REQUEST and err.details["callback_url"] == url
+    order = await h.service.checkout(h.checkout_params(quote, h.pay_order(quote).id, callback_url=url), "buyer-1")
+    assert order["callback"]["status"] == "refused" and "not publicly routable" in order["callback"]["reason"]
 
 
 async def test_host_names_are_resolved_and_checked_at_checkout_and_again_before_delivery(h):
     quote = h.quote({"STOVE-01": 1})
     h.service.url_resolver = lambda host, port: ["10.0.0.7"]  # e.g. *.nip.io pointing inside
-    err = await error_of(h.service.checkout(
-        h.checkout_params(quote, h.pay_order(quote).id, callback_url="http://rebind.test/cb"), "buyer-1"))
-    assert err.code == ErrorCode.INVALID_REQUEST and "non-public" in err.message
+    refused = await h.service.checkout(
+        h.checkout_params(quote, h.pay_order(quote).id, callback_url="http://rebind.test/cb"), "buyer-1")
+    assert refused["status"] == "confirmed" and "non-public" in refused["callback"]["reason"]
     h.service.url_resolver = lambda host, port: ["93.184.216.34"]
     order = await h.buy({"STOVE-01": 1}, callback_url="http://rebind.test/cb")
     h.service.url_resolver = lambda host, port: ["127.0.0.1"]  # DNS rebinding after checkout
@@ -258,7 +259,7 @@ async def test_host_names_are_resolved_and_checked_at_checkout_and_again_before_
 
 
 async def test_held_units_are_capped_per_payer(make_harness):
-    h = make_harness(max_held_units_per_payer=25)
+    h = make_harness(max_held_units_per_payer=25, max_held_share_per_product=1.0)
     first = h.quote({"STOVE-01": 15}, payer="griefer")
     h.service.reserve(first["quote_id"], "griefer")
     second = h.quote({"STOVE-01": 5, "SOCK-WOOL-01": 6}, payer="griefer")
@@ -269,7 +270,8 @@ async def test_held_units_are_capped_per_payer(make_harness):
     assert h.service.reserve(honest["quote_id"], "honest").status == "held"
 
 
-async def test_stock_below_held_units_needs_force_which_releases_the_newest_holds(h):
+async def test_stock_below_held_units_needs_force_which_releases_the_newest_holds(make_harness):
+    h = make_harness(max_held_share_per_product=1.0)
     a = h.service.reserve(h.quote({"STOVE-01": 12}, payer="a")["quote_id"], "a")
     h.clock.advance(1)
     b = h.service.reserve(h.quote({"STOVE-01": 6}, payer="b")["quote_id"], "b")

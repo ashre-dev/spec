@@ -99,7 +99,8 @@ def create_app_from_env() -> FastAPI:
     Environment: ``VENDOR`` (seed vendor id, required), ``ASHRE_ADMIN_KEY`` (required),
     ``BASE_URL`` (default ``http://localhost:$PORT``), ``PORT`` (default 8201), ``DB_PATH``
     (default ``var/<vendor>.db``), ``PSP_URL``, ``PSP_SECRET_KEY`` (the vendor's PSP account secret),
-    ``SIGNING_SEED`` (base64url; required unless ``ASHRE_DEV_MODE=1``),
+    ``SIGNING_SEED`` (base64url; required unless ``ASHRE_DEV_MODE=1``), ``ORDER_TOKEN_SECRET`` (base64url; a
+    random secret persisted in the store when unset),
     ``ALLOW_PRIVATE_CALLBACKS=1`` (dev stack: allow callbacks to localhost).
     """
     vendor_id = os.environ["VENDOR"]
@@ -117,5 +118,6 @@ def create_app_from_env() -> FastAPI:
         allow_private_callbacks=os.environ.get("ALLOW_PRIVATE_CALLBACKS", "") in ("1", "true", "yes"),
         dev_mode=os.environ.get("ASHRE_DEV_MODE", "") in ("1", "true", "yes"),
         psp_secret_key=os.environ.get("PSP_SECRET_KEY") or None,
+        order_token_secret=os.environ.get("ORDER_TOKEN_SECRET") or None,
     )
     return create_vendor_app(config)

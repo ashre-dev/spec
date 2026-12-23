@@ -60,7 +60,7 @@ identifier with a test procedure. An identifier is never reused for a different 
 | Principal | The human on whose behalf the buyer agent acts. |
 | Origin | Scheme, host and port of the vendor's `mcp_endpoint` (e.g. `http://localhost:8201`). |
 | Gated tool | A tool that requires a paid access token (Section 7.5). |
-| Payer | The `payer_id` of the access payment behind an access token. Quotes, reservations, idempotency keys and order payments are bound to it. |
+| Payer | The `payer_id` of the access payment behind an access token. Reservations, idempotency keys and order payments are bound to it; quotes are bound to it **and** to the access token that created them (Section 10.1). |
 | Order token | The secret capability `checkout` returns; it authorizes `order_status`. |
 | Catalog content | Product fields that are versioned (Section 9.1). Inventory is not content. |
 | Tombstone | A discontinued product. It stays resolvable forever. |
@@ -210,6 +210,10 @@ without a `signature` **MUST** be treated as unverified `[ASHRE-SIG-001]`.
 - `kid` = `<owner>#` + the first 16 lowercase hex characters of SHA-256 of the raw 32-byte public
   key. For vendor keys the owner is the `vendor_id`. A JWK whose `kid` does not match its `x` this
   way **MUST** be rejected `[ASHRE-SIG-002]`.
+- The **development key** of a vendor is the Ed25519 key whose 32-byte seed is
+  `SHA-256("ashre-insecure-dev-key:<vendor_id>:dev")` (UTF-8). Anyone can derive it, so a vendor
+  **MUST NOT** publish or sign with it unless it runs in an explicit development mode
+  `[ASHRE-SIG-011]`, and registries refuse it (Section 6.2).
 - base64url is RFC 4648 §5 **without padding**, in canonical form. Decoders **MUST** reject padding,
   characters outside `[A-Za-z0-9_-]`, impossible lengths and non-canonical encodings (a value that
   does not re-encode to itself) `[ASHRE-SIG-008]`.
@@ -374,6 +378,9 @@ The registry validates the manifest against `VendorManifest` (including the JWK 
   `verification_error` `[ASHRE-REG-011]`. This stops an unauthenticated `POST` from redirecting or
   de-listing a verified vendor.
 - A re-registration of a pending or failed vendor with the same key replaces its manifest.
+- A manifest whose `public_key` is the vendor's development key (Section 4.2) **MUST** be refused
+  with 400 `invalid_request` unless the registry is explicitly configured for development
+  `[ASHRE-REG-012]`.
 
 ### 6.3 Verification procedure
 
@@ -416,6 +423,11 @@ whose record is `verified` `[ASHRE-REG-007]`.
 `refresh` re-fetches the well-known document and stores its `catalog` snapshot and a fresh
 `health`. If the fetched manifest's key no longer matches the verified one, the registry **MUST**
 set `status: failed` with `verification_error` and stop serving keys `[ASHRE-REG-008]`.
+
+Only an **identity** failure (well-known `vendor_id`, `mcp_endpoint` or key mismatch, or a bad
+challenge signature) demotes a verified vendor. A transient failure during `verify` or `refresh`
+(unreachable, timeout, HTTP 5xx) **MUST** be recorded in `health` and leave a verified vendor's
+status, served manifest and keys unchanged `[ASHRE-REG-013]`.
 
 `health` probes the MCP endpoint with `initialize` and `ping` and reports `HealthReport {status,
 latency_ms, checked_at, detail}` with `status` ∈ `healthy`, `degraded`, `unreachable`, `unknown`.
@@ -811,6 +823,11 @@ Rules:
   - `signature` per Section 4, verifiable with the registry key `[ASHRE-QT-007]`.
 - Quotes are bound to the payer that created them; another payer's `reserve`/`checkout` on the
   quote **MUST** fail with `quote_not_found` `[ASHRE-QT-008]`.
+- Quotes are also bound to the **access token** that created them (the vendor stores a hash of it).
+  `reserve`, `checkout` and idempotent checkout replays of that quote with any other access token,
+  even one of the same payer, **MUST** fail with `access_denied` `[ASHRE-QT-014]`. Payer ids are
+  self-asserted at the PSP, so without this rule anyone who learns a quote id and its payment
+  reference could redirect the order. A buyer whose token expired re-acquires access and re-quotes.
 
 ### 10.2 Price lock
 
@@ -838,6 +855,9 @@ reservation covers it, with `not_purchasable` `[ASHRE-QT-011]`.
   return the existing reservation `[ASHRE-RES-004]`.
 - A payer may hold at most 5 reservations at once (configurable); a further `reserve` **MUST** fail
   with `rate_limited` `[ASHRE-RES-006]`.
+- One access token SHOULD NOT be able to hold a product's whole stock: vendors cap the units one token
+  holds per product (the reference vendor: at most `max(10, stock ÷ 2)`) and answer `rate_limited`
+  beyond it `[ASHRE-RES-007]`.
 - At `expires_at` the hold lapses (`status: expired`) and `available` recovers `[ASHRE-RES-005]`.
   Checkout consumes the hold (`status: consumed`).
 
@@ -851,33 +871,51 @@ Buyers SHOULD reserve, then pay, then check out immediately. The vendor evaluate
    (same `order_id`, `order_token` and receipt) without charging, reserving or refunding again
    `[ASHRE-CHK-001]`; when it differs, fail with `idempotency_conflict` `[ASHRE-CHK-002]`. Replays
    return the original result even after the quote has expired.
-2. **Quote.** Exists for this payer (`quote_not_found`).
+2. **Quote.** Exists for this payer (`quote_not_found`) and was created with the calling access
+   token (`access_denied`, Section 10.1 `[ASHRE-QT-014]`).
 3. **Address.** `shipping.country` **MUST** equal the quote's `ships_to`, else
    `ships_to_unsupported` `[ASHRE-CHK-003]`.
-4. **Callback URL.** If `callback_url` is given it must satisfy the callback URL policy
-   (Section 12.3), else `invalid_request` `[ASHRE-CHK-012]`.
-5. **Reservation lookup.** If `reservation_id` is given it must exist and belong to this quote,
-   else `reservation_not_found`.
-6. **Payment.** Retrieve and verify as in Section 11.2 with `amount = quote.total`,
+4. **Reservation lookup.** If `reservation_id` is given it must exist and belong to this quote and
+   payer, else `reservation_not_found`. Whether it is still held is decided in step 7, **after** the
+   payment verified.
+5. **Payment.** Retrieve and verify as in Section 11.2 with `amount = quote.total`,
    `currency = quote.currency`, `destination = quote.pay_to.account_id`, `purpose = "order"`,
    `vendor_id`, `quote_id = quote.quote_id`, `payer_id` = the access token's payer
    `[ASHRE-CHK-010]`, `allowed_methods = payment.methods` `[ASHRE-CHK-011]`, processing allowed.
-   A reference already redeemed (for access or another order) → `payment_reused`
-   `[ASHRE-CHK-004]`. Failures in this step are buyer-side; nothing is refunded.
-7. **Honour rule.** If the reservation is `held` and unexpired, the vendor **MUST** honour the quote
-   at its quoted prices and quantities even if the quote has expired or a reserved line was
-   deprecated or discontinued after reserving `[ASHRE-CHK-008]`. Reserved stock is committed to
-   the buyer.
-8. **Otherwise** (no reservation, or it expired or was released): the quote must be unexpired
-   (`quote_expired`), every line purchasable (`not_purchasable`) and in stock
-   (`insufficient_stock`); an expired reservation → `reservation_expired`.
-9. **Refund backstop.** If the checkout is rejected in step 7 or 8 after the payment passed step 6,
-   the vendor **MUST** refund the payment through its gateway (`PaymentGateway.refund`), record the
-   reference as redeemed, and return the error with `details.refunded: true` `[ASHRE-CHK-009]`. A
-   payment still `processing` cannot be refunded yet: the vendor returns the error with
-   `details.refunded: false` and `details.refund_on_settle: true` and refunds it when it settles.
+   A reference already redeemed (for access, another order or a refund) → `payment_reused`
+   `[ASHRE-CHK-004]`. A `payment_invalid` payment that holds money (succeeded or processing), is
+   destined to the vendor's own account, names this vendor, comes from the token's payer and names
+   one of the calling token's own quotes in `metadata.quote_id` **MUST** be claimed and refunded as in
+   step 9 (`details.refunded: true`) `[ASHRE-CHK-015]`. Other failures in this step are buyer-side
+   and refund nothing (the vendor cannot tell the payment is the caller's).
+6. **Callback URL.** Once the payment verified, `callback_url` **MUST NOT** cause the checkout to
+   fail: a URL that the policy of Section 12.3 refuses (or that cannot be resolved in time) is
+   dropped, the order is created without callbacks and carries
+   `callback: {status: "refused", reason}`; an accepted URL gives `callback: {status: "accepted"}`
+   `[ASHRE-CHK-018]`.
+7. **Honour rule.** If the reservation is `held` and unexpired **now**, the vendor **MUST** honour
+   the quote at its quoted prices and quantities even if the quote has expired or a reserved line was
+   deprecated or discontinued after reserving `[ASHRE-CHK-008]`. Reserved stock is committed to the
+   buyer.
+8. **Otherwise** (no reservation, or it lapsed or was released): the checkout continues as one
+   without a reservation, at current availability: the quote must be unexpired (`quote_expired`;
+   its prices stay locked while it is), every line purchasable (`not_purchasable`) and in stock
+   (`insufficient_stock`) `[ASHRE-CHK-019]`.
+9. **Refund backstop.** If the checkout is rejected in step 7 or 8 after the payment passed step 5,
+   the vendor **MUST** refund the payment through its gateway (`PaymentGateway.refund`) and return
+   the error with `details.refunded: true` `[ASHRE-CHK-009]`. Before refunding it **MUST** atomically
+   claim the reference in its single-use table; if the claim fails (another request used the
+   payment) it refunds nothing and answers `payment_reused`, so a payment can never both fulfil an
+   order and be refunded `[ASHRE-CHK-016]`. A payment still `processing` cannot be refunded yet: the
+   vendor returns the error with `details.refunded: false`, `details.refund_pending: true` and
+   `details.refund_on_settle: true` and refunds it when it settles. A refund the processor refuses
+   transiently is retried with backoff (`details.refund_pending: true`).
 10. **Order.** Create the order, consume the reservation, decrement stock, mark the payment
-    reference redeemed, remember `callback_url`, and generate the `order_token` (32 random bytes).
+    reference redeemed, remember an accepted `callback_url`, and generate the `order_token`: at least
+    256 bits that only the vendor can produce. Vendors SHOULD NOT store order tokens in clear; the
+    reference vendor computes `HMAC-SHA256(order_token_secret, order_id)` with a random secret that is
+    independent of its signing key (so neither development keys nor key rotation expose or invalidate
+    order tokens).
 
 Result:
 
@@ -897,6 +935,24 @@ Result:
 
 A checkout rejected before step 7 **MUST NOT** consume the reservation, decrement stock or mark the
 payment reference redeemed `[ASHRE-CHK-007]`.
+
+### 10.5 Refund policy
+
+Every payment to the vendor's account that does not end in a fulfilled order is refunded. Besides
+steps 5 and 9 of Section 10.4:
+
+- A merchant cancellation of a paid order (`confirmed`, `packed`) **MUST** refund its payment; a
+  cancelled `pending_payment` order's payment **MUST** be refunded when it settles
+  (`refund_on_settle`) `[ASHRE-CHK-017]`. Each refund claims the reference first (step 9).
+- **Unclaimed payments.** A vendor whose processor lets it list the payments to its own account
+  SHOULD periodically refund succeeded `purpose=order` payments that name it, are not claimed by any
+  order or refund, and whose quote expired at least `reservation_ttl_seconds` ago (a held reservation
+  may honour a quote that long). The payment is claimed before it is refunded, so a late checkout
+  gets `payment_reused` `[ASHRE-PAY-003]`. Vendors run retries and this sweep rate-limited and with
+  backoff, outside the latency of buyer requests where possible.
+- Buyers SHOULD retry processor and `checkout` calls with the **same** idempotency keys before
+  giving up, and keep the payment reference so a later retry can finish the checkout
+  `[ASHRE-PAY-004]`.
 
 ## 11. Payments
 
@@ -994,12 +1050,17 @@ Receivers (the buyer's callback endpoint):
 
 ### 12.3 Callback URL policy
 
-At checkout the vendor **MUST** refuse a `callback_url` that is not `http`/`https`, contains
-credentials, or resolves to a loopback, private or link-local address, unless the operator has
-explicitly allowed that origin (the dev stack allows `http://localhost:8000` and in-process test
-origins) `[ASHRE-CHK-012]`. Resolution is checked when the callback is sent as well (DNS rebinding).
-This prevents a buyer from aiming the vendor's server at internal services such as PSP controls or
-admin APIs.
+The vendor **MUST** refuse to call back a `callback_url` that is not `http`/`https`, contains
+credentials, names `localhost`, or is or resolves to a loopback, private, link-local or otherwise
+non-public address (including IPv4 shorthand spellings such as `127.1` and IPv4-mapped IPv6), unless
+the operator has explicitly allowed it (the dev stack allows `http://localhost:8000` and in-process
+test origins) `[ASHRE-CHK-012]`. Refusing means dropping the URL (Section 10.4 step 6), never failing a
+paid checkout; URLs that already fail parameter validation (non-http schemes, credentials) are
+rejected with `-32602` before any payment is touched. The address policy is checked again before
+every delivery, with name resolution off the request path and a short deadline. Residual risk: the
+reference vendor does not pin the checked address for the connection, so a name that changes between
+the check and the connection (DNS rebinding) is caught only by the next check. This policy prevents a
+buyer from aiming the vendor's server at internal services such as PSP controls or admin APIs.
 
 ## 13. Security considerations
 
@@ -1017,8 +1078,9 @@ admin APIs.
   challenges that match the registry-served manifest (`[ASHRE-ACC-004]`).
 - **Payment integrity.** Vendors verify every payment themselves with account-scoped retrieval;
   amounts are exact minor units; references are single-use; quote and payer binding prevent paying
-  one quote with another quote's or another payer's payment; payments a vendor cannot honour are
-  refunded (Section 10.4).
+  one quote with another quote's or another payer's payment, and token binding stops a party that
+  learned someone else's quote id and payment reference from redirecting the order; payments a vendor
+  cannot honour are claimed and refunded (Sections 10.4, 10.5).
 - **Signed offers.** Tampering with any field of a quote, receipt, callback or challenge response
   (including fields a verifier does not understand) invalidates the signature because verification
   covers the raw object as received. Type tags and key-owner binding stop cross-object and
@@ -1083,6 +1145,7 @@ Schema in `spec/schemas/`.
 | ASHRE-SIG-008 | MUST | Vendor, Buyer | base64url is canonical and unpadded. | Vendor: every `signature.value` and `x` matches `^[A-Za-z0-9_-]+$` and re-encodes identically. Buyer: a padded `value` fails verification. (P/B) |
 | ASHRE-SIG-009 | MUST | Buyer | Verify the raw object, then parse. | A quote signed without an optional defaulted field (e.g. no `buyer_ref`) still verifies in the buyer. (B) |
 | ASHRE-SIG-010 | MUST | Vendor | Published JWKs contain no private material. | Manifest `public_key` has no `d`. (P) |
+| ASHRE-SIG-011 | MUST | Vendor | No derivable development key outside explicit dev mode. | Derive the development key for the manifest's `vendor_id`; `public_key.x` differs from it. (P) |
 
 ### 14.2 Manifest and challenge
 
@@ -1118,6 +1181,8 @@ Schema in `spec/schemas/`.
 | ASHRE-REG-009 | MUST | Registry | The challenge carries a fresh nonce and the registry's own audience. | Test vendor records the request: nonce ≥ 16 chars, never repeated; `audience` equals the registry identifier. (R) |
 | ASHRE-REG-010 | MUST | Registry | Relayed challenges fail. | Attacker origin serves the victim's manifest with its own `mcp_endpoint` and relays the challenge to the genuine vendor → verification fails (`challenge endpoint mismatch`); a response with a different `audience` also fails. (R) |
 | ASHRE-REG-011 | MUST | Registry | Updates to verified vendors take effect only after re-verification. | Re-register a verified vendor with a new `mcp_endpoint` (same key); `GET` still serves the old manifest and `verified`; a failing verify leaves it unchanged. (R) |
+| ASHRE-REG-012 | MUST | Registry | Development keys are refused. | Register a manifest whose key is the vendor's development key → 400 (registry not in development mode). (R) |
+| ASHRE-REG-013 | MUST | Registry | Only identity failures demote a verified vendor. | Make a verified vendor unreachable; `verify`/`refresh` → still `verified`, keys served, failure in `health`; a key mismatch demotes. (R) |
 
 ### 14.4 MCP transport
 
@@ -1213,12 +1278,14 @@ Schema in `spec/schemas/`.
 | ASHRE-QT-011 | MUST | Vendor | Lifecycle beats price lock at reserve. | Quote; merchant discontinues the SKU; `reserve` → `not_purchasable`. (A+M) |
 | ASHRE-QT-012 | MUST | Vendor | Over-limit quantities are line issues. | Quantity `max_quantity_per_line + 1` → `quote_rejected` with reason `quantity_limit`. (A) |
 | ASHRE-QT-013 | MUST | Vendor | Deprecated lines carry lifecycle hints. | Quote a deprecated SKU: line `status: deprecated`, `replaced_by`, `sunset_at`, `notice` present. (A, skipped if none) |
+| ASHRE-QT-014 | MUST | Vendor | Quotes are bound to the creating access token. | A second access token of the same payer: `reserve` and `checkout` of the first token's quote → `access_denied`. (A) |
 | ASHRE-RES-001 | MUST | Vendor | Reservations are all-or-nothing. | Two-line quote where line 2's stock is then exhausted by another reservation; `reserve` → `insufficient_stock`; line 1 `available` unchanged. (A) |
 | ASHRE-RES-002 | MUST | Vendor | No overselling under concurrency. | 20 concurrent reserves (distinct payers, quantity 1) for a product with `available` 5 → at most 5 succeed. (A) |
 | ASHRE-RES-003 | MUST | Vendor | Holds reduce `available`. | `get_product.available` drops by the held quantity. (A) |
 | ASHRE-RES-004 | MUST | Vendor | Re-reserving returns the existing hold. | Reserve twice; same `reservation_id`; `available` reduced once. (A) |
 | ASHRE-RES-005 | MUST | Vendor | Expired holds release stock. | After `reservation_ttl_seconds` (short TTL or frozen clock), `available` recovers; checkout with that reservation and an expired quote → `quote_expired` or `reservation_expired` with `details.refunded: true`. (A+M) |
 | ASHRE-RES-006 | MUST | Vendor | Held reservations per payer are capped. | One payer reserves six different quotes; the sixth → `rate_limited`. (A) |
+| ASHRE-RES-007 | SHOULD | Vendor | One token cannot hold a product's whole stock. | Reserve a quote for the whole available stock (≥ 20 units) of one product with one token → `rate_limited`, nothing held. (A) |
 | ASHRE-CHK-001 | MUST | Vendor | Idempotent replay returns the same order. | Checkout twice with the same key and arguments → same `order_id`, `order_token` and receipt; stock decremented once. (A) |
 | ASHRE-CHK-002 | MUST | Vendor | Same key, different request → `idempotency_conflict`. | Replay with another address. (A) |
 | ASHRE-CHK-003 | MUST | Vendor | Shipping country must match the quote. | Quote to FI, ship to SE → `ships_to_unsupported`. (A) |
@@ -1227,12 +1294,17 @@ Schema in `spec/schemas/`.
 | ASHRE-CHK-006 | MUST | Vendor | Processing payments create `pending_payment` orders without receipt. | Bank transfer at the simulator. (A, simulator) |
 | ASHRE-CHK-007 | MUST | Vendor | Early failures have no side effects. | Checkout with a wrong-amount payment → `payment_invalid`; reservation still `held`, `available` unchanged; a correct payment then succeeds with the same reservation. (A) |
 | ASHRE-CHK-008 | MUST | Vendor | Honour rule: a held reservation is honoured. | Reserve; merchant discontinues the SKU (and/or the quote expires while the hold lasts); pay; checkout → `confirmed` at the quoted total. (A+M) |
-| ASHRE-CHK-009 | MUST | Vendor | Refund backstop. | Pay for a quote without reserving; merchant sets the SKU's stock to 0; checkout → `insufficient_stock` with `details.refunded: true`; the PSP intent is `refunded`. (A+M) |
+| ASHRE-CHK-009 | MUST | Vendor | Refund backstop. | Pay a quote twice; check out with the first payment, then with the second (another idempotency key) → `conflict` with `details.refunded: true`, and the second PSP intent is `refunded`. (A) |
 | ASHRE-CHK-010 | MUST | Vendor | Order payments are bound to the token's payer. | Pay the order with a different `payer_id` than the access payment → `payment_invalid` (`mismatched` ∋ `payer_id`). (A) |
 | ASHRE-CHK-011 | MUST | Vendor | Order payments use an accepted method. | Pay with a method not in `payment.methods` → `payment_invalid` (`method`). (A, simulator; skipped if all methods accepted) |
-| ASHRE-CHK-012 | MUST | Vendor | Callback URL policy. | `callback_url` `http://127.0.0.1:9/x`, `http://169.254.169.254/`, `http://user:pw@example.com/` and `ftp://example.com/` → refused: `invalid_request`, or JSON-RPC `-32602` when the URL already fails parameter validation (credentials, non-http schemes). Vendor not in dev-allow mode. (A) |
+| ASHRE-CHK-012 | MUST | Vendor | Callback URL policy. | Paid checkout with `callback_url` `http://169.254.169.254/` (or `http://127.0.0.1:9/x`) → order created with `callback.status == "refused"`; `http://user:pw@example.com/` and `ftp://example.com/` → `-32602` (or refused). Vendor not in dev-allow mode. (A) |
 | ASHRE-CHK-013 | MUST | Vendor | Failed pending payments cancel the order and release stock. | Bank transfer → `pending_payment`; simulator fails the intent; `order_status` → `cancelled`, `available` restored. (A, simulator) |
 | ASHRE-CHK-014 | MUST | Vendor | `status_sequence` equals `len(status_history)`. | Checkout → `status_sequence` 1 with one history entry; after each merchant status change, `order_status` shows both incremented. (A+M) |
+| ASHRE-CHK-015 | MUST | Vendor | Invalid payments for the caller's own quote are refunded. | Pay the caller's quote with a wrong amount; checkout → `payment_invalid` with `details.refunded: true`; the PSP intent is `refunded`. (A) |
+| ASHRE-CHK-016 | MUST | Vendor | Claim before refund: a payment never both fulfils and is refunded. | Fire concurrent checkouts of one paid quote, with and without its reservation; at most one order exists and its payment is not refunded; every other call → `payment_reused`. (A) |
+| ASHRE-CHK-017 | MUST | Vendor | Merchant cancellations are refunded. | Merchant cancels a confirmed order → PSP intent `refunded`; cancels a `pending_payment` order and the payment settles → refunded. (A+M) |
+| ASHRE-CHK-018 | MUST | Vendor | A callback URL never fails a paid checkout. | Paid checkout with a refused `callback_url` → order created, `callback: {status: "refused", reason}`. (A) |
+| ASHRE-CHK-019 | MUST | Vendor | A lapsed reservation falls back to the no-reservation path. | Reserve, pay, wait past `reservation_ttl_seconds` (quote live) → checkout with the reservation → order at the quoted total; with the quote expired too → `quote_expired` with `details.refunded: true`. (A+M) |
 
 ### 14.9 Payments, callbacks, buyer safety
 
@@ -1240,6 +1312,8 @@ Schema in `spec/schemas/`.
 |---|---|---|---|---|
 | ASHRE-PAY-001 | MUST | Buyer | Payment metadata carries purpose, vendor_id and quote_id; one payer id per access token. | Inspect the buyer's PSP intents. (B) |
 | ASHRE-PAY-002 | MUST | Vendor | Vendors verify payments with account-scoped retrieval and exact checks. | Checkout with payments that differ in exactly one of amount, currency, destination, purpose, vendor_id, quote_id → `payment_invalid` naming that field; a foreign-account intent → `payment_invalid`. (A) |
+| ASHRE-PAY-003 | SHOULD | Vendor | Unclaimed order payments are swept. | Pay a quote and never check out; after its expiry plus `reservation_ttl_seconds`, the payment is refunded and a late checkout → `payment_reused`. (A+M) |
+| ASHRE-PAY-004 | SHOULD | Buyer | Buyers retry with the same idempotency keys. | Make the PSP or the vendor fail transiently; the buyer retries with the same keys and finishes, or keeps the reference to resume. (B) |
 | ASHRE-CB-001 | MUST | Vendor | Callbacks are signed. | Provide a `callback_url` to a kit receiver (allowed origin); merchant marks the order shipped; verify the raw callback. (A+M) |
 | ASHRE-CB-002 | MUST | Vendor | Callback status/time match the order history. | Compare with `order_status.status_history`. (A+M) |
 | ASHRE-CB-003 | MUST | Buyer | Receivers reject invalid callback signatures. | POST a tampered callback to the buyer's receiver → 401 `unauthorized`, order unchanged. (B) |
@@ -1305,7 +1379,10 @@ All endpoints require `X-Admin-Key`; a missing or wrong key → 401 `unauthorize
 | `GET /admin/orders` | Orders. |
 | `POST /admin/orders/{id}/status` | `{status, tracking_number?, note?}`; sends the signed callback. |
 | `GET /admin/stats` | Catalog stats, order count, revenue. |
-| `POST /admin/scenarios/{name}` | Demo lifecycle scenarios, e.g. `seasonal-refresh` (applies `ashre.seed.scenarios.refresh_plan`). |
+| `POST /admin/scenarios/{name}` | Demo lifecycle scenarios, e.g. `seasonal-refresh` (applies `ashre.seed.scenarios.refresh_plan`; `{"dry_run": true}` reports the plan). |
+| `GET /admin/refunds?status=` | Refund obligations and their state (`refunding`, `pending`, `on_settle`, `refunded`, `void`). |
+| `POST /admin/maintenance/refunds` | Retry due refunds and sweep unclaimed order payments (Section 10.5). |
+| `GET` / `PATCH /admin/policies` | Read or change policies at runtime (e.g. `feed_retention_events`). |
 | `GET /healthz` | Liveness. |
 
 ## Appendix C. Example exchange (informative)

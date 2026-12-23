@@ -136,3 +136,50 @@ async def test_a_wrong_change_feed_fails_the_feed_checks(network):
     cat.changes = off_by_one
     report = await network.conformance(KESTREL, max_get_product=5)
     assert report.status("ASHRE-LC-005") == "fail" and "has_more" in report.by_id("ASHRE-LC-005").detail
+
+
+# ----------------------------------------------------------------- R2-05: probe_conformance.py
+
+
+async def test_a_vendor_without_token_binding_fails_qt_014(network):
+    """The R1-02 hijack: any token of the same (self-asserted) payer may use the quote."""
+    svc = service(network)
+    real = svc._quote_for
+
+    def payer_only(quote_id, ctx):
+        row = svc.store.quote_get(quote_id)
+        if row is None or row["payer_id"] != ctx.payer_id:
+            return real(quote_id, ctx)
+        return row
+
+    svc._quote_for = payer_only
+    report = await network.conformance(KESTREL, max_get_product=5)
+    assert not report.ok
+    assert report.status("ASHRE-QT-014") == "fail" and "access_denied" in report.by_id("ASHRE-QT-014").detail
+
+
+async def test_a_vendor_that_never_claims_or_refunds_fails_the_refund_checks(network):
+    svc = service(network)
+
+    async def keep_money(exc, intent, *, reason, ref_id):
+        return exc  # never claims, never refunds (the R1-03/R1-05 behaviour)
+
+    svc._claim_and_refund = keep_money
+    report = await network.conformance(KESTREL, max_get_product=5)
+    assert report.status("ASHRE-CHK-015") == "fail" and "not refunded" in report.by_id("ASHRE-CHK-015").detail
+    assert report.status("ASHRE-CHK-009") == "fail" and "not refunded" in report.by_id("ASHRE-CHK-009").detail
+
+
+async def test_a_vendor_that_rejects_a_paid_checkout_over_its_callback_url_fails(network):
+    svc = service(network)
+    real = svc.checkout
+
+    async def strict(p, caller):
+        if p.callback_url and await svc.vet_callback_url(p.callback_url):
+            raise AshreError(ErrorCode.INVALID_REQUEST, "callback_url refused", {"callback_url": p.callback_url})
+        return await real(p, caller)
+
+    svc.checkout = strict
+    report = await network.conformance(KESTREL, max_get_product=5)
+    assert report.status("ASHRE-CHK-005") == "fail" and "invalid_request" in report.by_id("ASHRE-CHK-005").detail
+    assert report.status("ASHRE-CHK-018") != "pass"

@@ -14,9 +14,13 @@ from .conftest import KESTREL, VOLTLINE, production_config
 
 VENDOR_MODES = ("P", "A", "P/A", "A/P", "P/M", "A/B", "P/B", "A, skipped if none",
                 "A, simulator; skipped if all methods accepted")
-DATA_DEPENDENT = {"ASHRE-TOOL-008", "ASHRE-TOOL-009", "ASHRE-QT-003", "ASHRE-QT-013", "ASHRE-CHK-011",
-                  "ASHRE-RES-002"}
+DATA_DEPENDENT = {"ASHRE-TOOL-008", "ASHRE-TOOL-009", "ASHRE-QT-002", "ASHRE-QT-003", "ASHRE-QT-013",
+                  "ASHRE-CHK-011", "ASHRE-RES-001", "ASHRE-RES-002"}
 """Checks that need a particular catalog state (retired products, an unaccepted method, a low-stock item)."""
+PARTIAL = {"ASHRE-CONV-006", "ASHRE-ACC-003", "ASHRE-QT-004", "ASHRE-CHK-014", "ASHRE-SIG-006"}
+"""Checks the kit can only run in part against a vendor: reported as ``skip`` with a ``partial:`` detail."""
+OPT_IN = {"ASHRE-CHK-006"}
+"""Leaves a pending bank-transfer order behind, so it only runs with ``pending_orders=True``."""
 
 
 def vendor_checks() -> list[str]:
@@ -27,7 +31,11 @@ def assert_applicable_checks_pass(report, *, conditional: set[str]) -> None:
     assert report.ok, report.to_markdown()
     for rid in vendor_checks():
         status = report.status(rid)
-        if rid in conditional:
+        if rid in PARTIAL:
+            assert status == "skip" and report.by_id(rid).detail.startswith("partial:"), (rid, status)
+        elif rid in OPT_IN:
+            assert status == "skip" and "pending_orders" in report.by_id(rid).detail
+        elif rid in conditional:
             assert status in ("pass", "skip"), (rid, report.by_id(rid).detail)
         else:
             assert status == "pass", (rid, status, report.by_id(rid).detail)
@@ -39,7 +47,7 @@ async def test_kestrel_passes_every_applicable_check(network):
     assert report.vendor_id == KESTREL
     assert_applicable_checks_pass(report, conditional=DATA_DEPENDENT)
     summary = report.summary()
-    assert summary["fail"] == 0 and summary["pass"] >= 90 and summary["total"] == 146
+    assert summary["fail"] == 0 and summary["pass"] >= 90 and summary["total"] == len(REQUIREMENTS)
     assert report.status("ASHRE-REG-003") == "skip" and "registry" in report.by_id("ASHRE-REG-003").detail
     assert report.status("ASHRE-CB-001") == "skip" and "merchant" in report.by_id("ASHRE-CB-001").detail
 
@@ -77,9 +85,9 @@ async def test_report_renders_markdown_and_json(network):
     report = await network.conformance(KESTREL, max_get_product=10)
     md = report.to_markdown()
     assert md.startswith("# ASHRE conformance report — kestrel-outdoor") and "**PASS**" in md
-    assert md.count("\n| ASHRE-") == 146
+    assert md.count("\n| ASHRE-") == len(REQUIREMENTS)
     data = json.loads(json.dumps(report.to_dict()))
-    assert data["ok"] is True and data["summary"] == report.summary() and len(data["results"]) == 146
+    assert data["ok"] is True and data["summary"] == report.summary() and len(data["results"]) == len(REQUIREMENTS)
     assert {"id", "title", "status", "detail", "mode"} <= set(data["results"][0])
 
 
@@ -93,7 +101,7 @@ def test_main_runs_the_kit_and_returns_an_exit_code(monkeypatch, capsys):
         code = main([stack.vendors[KESTREL].mcp_endpoint, "--pay", "--max-get-product", "5"])
         out = capsys.readouterr().out
         assert code == 0, out
-        assert "**PASS**" in out and "ASHRE-QT-004 | PASS" in out
+        assert "**PASS**" in out and "ASHRE-QT-014 | PASS" in out and "## Side effects of this run" in out
         code = main([stack.vendors[KESTREL].mcp_endpoint, "--json"])
         data = json.loads(capsys.readouterr().out)
         assert code == 0 and data["vendor_id"] == KESTREL and data["summary"]["fail"] == 0

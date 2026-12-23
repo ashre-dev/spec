@@ -294,13 +294,15 @@ async def test_payment_failure_cancels_with_the_next_sequence(h):
     "http://192.168.1.10:8080/cb", "http://172.16.0.1/cb", "http://169.254.169.254/latest/meta-data",
     "http://[::1]/cb", "http://[::ffff:127.0.0.1]/cb", "http://0.0.0.0/cb", "http://[fe80::1]/cb",
 ])
-async def test_checkout_refuses_private_or_loopback_callback_urls(h, url):
+async def test_private_or_loopback_callback_urls_are_dropped_and_the_paid_order_still_succeeds(h, url):  # rule 18
     quote = h.quote({"STOVE-01": 1})
     intent = h.pay_order(quote)
-    err = await checkout_error(h, h.checkout_params(quote, intent.id, callback_url=url))
-    assert err.code == ErrorCode.INVALID_REQUEST and err.details["callback_url"] == url
-    order = await h.service.checkout(h.checkout_params(quote, intent.id), "buyer-1")  # payment not consumed
-    assert order["status"] == "confirmed"
+    order = await h.service.checkout(h.checkout_params(quote, intent.id, callback_url=url), "buyer-1")
+    assert order["status"] == "confirmed" and order["callback"]["status"] == "refused"
+    assert "callback_url refused" in order["callback"]["reason"]
+    assert h.service.store.order_get(order["order_id"])["callback_url"] is None  # never called back
+    out = (await h.admin("POST", f"/admin/orders/{order['order_id']}/status", json={"status": "packed"})).json()
+    assert out["callback"]["attempted"] is False
 
 
 @pytest.mark.parametrize("url", ["ftp://buyer.test/cb", "http://user:secret@buyer.test/cb", "file:///etc/passwd"])

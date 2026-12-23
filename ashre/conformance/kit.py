@@ -4,11 +4,18 @@
     print(report.to_markdown())
 
 Every requirement of §14 gets a result. Passive (P) checks need nothing but the endpoint. Active (A)
-checks need a ``PaymentWallet`` that can pay the vendor's declared PSP (a simulator or sandbox): the
-kit buys access, quotes, reserves and places small real orders. Requirements that need merchant
-cooperation (M), a registry (R) or a buyer agent (B), or simulator controls (settle/fail), are
-reported as ``skip`` with the reason. Every successful tool result is validated against the
-published JSON Schemas.
+checks need a ``PaymentWallet`` that can pay the vendor's declared PSP (a simulator or sandbox).
+
+**Side effects of an active run** (listed in the report header): the kit pays several access fees and
+order payments, places two small confirmed orders (1–2 units of the cheapest products), creates
+reservations of a few units that lapse after ``reservation_ttl_seconds``, and makes deliberately
+invalid payments that the vendor should refund. It never leaves a pending bank-transfer order unless
+``pending_orders=True``. Point it at a simulator or sandbox, never at real money.
+
+Requirements that need merchant cooperation (M), a registry (R) or a buyer agent (B), or simulator
+controls (settle/fail), are reported as ``skip`` with the reason; so are checks the kit could only run
+partly (detail ``partial: …``). Every successful tool result is validated against the published JSON
+Schemas.
 
 ``main(argv)`` is the synchronous entry point behind ``ashre conformance <mcp_url>``.
 """
@@ -72,6 +79,13 @@ class Skip(Exception):
     """The requirement cannot be checked here (message = reason)."""
 
 
+class Partial(Skip):
+    """Everything the kit could check passed, but part of the requirement was not exercised."""
+
+    def __init__(self, ran: str, missing: str) -> None:
+        super().__init__(f"partial: {ran}; not checked: {missing}" if ran else f"partial: not checked: {missing}")
+
+
 def expect(condition: Any, message: str) -> None:
     if not condition:
         raise Fail(message)
@@ -122,8 +136,14 @@ class Kit:
 
     def __init__(self, mcp_url: str, http: httpx.AsyncClient, *, wallet: Any = None,
                  payer_id: str = "conformance-kit", clock: Clock | None = None, foreign_account: str | None = None,
-                 allow_private_callbacks: bool = False, max_get_product: int | None = None) -> None:
+                 allow_private_callbacks: bool = False, max_get_product: int | None = None,
+                 allow_dev_keys: bool = False, pending_orders: bool = False) -> None:
         self.url = mcp_url
+        self.allow_dev_keys = allow_dev_keys
+        self.pending_orders = pending_orders
+        self.payments: list[tuple[str, str, str]] = []
+        self.orders_created: list[tuple[str, str, str]] = []
+        self.reservations_created: list[tuple[str, str]] = []
         self.http = http
         self.wallet = wallet
         self.payer = payer_id
@@ -210,6 +230,14 @@ class Kit:
             token = self.tokens.get(payer)
         reply = await self.mcp.call(tool, args, token=token)
         self._observe(reply)
+        if reply.ok and tool == "reserve" and reply.payload.get("status") == "held":
+            entry = (reply.payload["reservation_id"], reply.payload["expires_at"])
+            if entry not in self.reservations_created:
+                self.reservations_created.append(entry)
+        if reply.ok and tool == "checkout":
+            entry = (reply.payload["order_id"], reply.payload["status"], reply.payload["total"])
+            if entry not in self.orders_created:
+                self.orders_created.append(entry)
         return reply
 
     def _observe(self, tr: ToolReply) -> None:
@@ -265,9 +293,45 @@ class Kit:
         metadata = {"purpose": purpose, "vendor_id": vendor_id or self.vendor_id}
         if quote_id:
             metadata["quote_id"] = quote_id
-        return await self.wallet.pay(amount=str(amount), currency=currency or self.currency, pay_to=pay_to,
-                                     method=method or self.order_method, payer_id=payer, metadata=metadata,
-                                     idempotency_key=f"kit-{secrets.token_hex(8)}")
+        intent = await self.wallet.pay(amount=str(amount), currency=currency or self.currency, pay_to=pay_to,
+                                       method=method or self.order_method, payer_id=payer, metadata=metadata,
+                                       idempotency_key=f"kit-{secrets.token_hex(8)}")
+        self.payments.append((purpose, f"{amount} {currency or self.currency}", intent.status.value))
+        return intent
+
+    async def psp_status(self, intent: Any, payer: str) -> str | None:
+        """The intent's status as the payer sees it at the PSP, when the wallet can retrieve (else None)."""
+        retrieve = getattr(self.wallet, "retrieve", None)
+        if retrieve is None:
+            return None
+        try:
+            return (await retrieve(intent.id, payer)).status.value
+        except Exception:
+            return None
+
+    def side_effects(self) -> list[str]:
+        """What the run left behind on the vendor and the PSP (for the report header)."""
+        if not self.payments and not self.orders_created and not self.reservations_created:
+            return []
+        by_purpose: dict[str, int] = {}
+        for purpose, _amount, _status in self.payments:
+            by_purpose[purpose] = by_purpose.get(purpose, 0) + 1
+        out = [f"{len(self.payments)} payments through the vendor's PSP ("
+               + ", ".join(f"{n} {k}" for k, n in sorted(by_purpose.items())) + "); invalid ones should be refunded"]
+        out += [f"order {oid} ({status}, total {total})" for oid, status, total in self.orders_created]
+        if self.reservations_created:
+            latest = max(exp for _, exp in self.reservations_created)
+            out.append(f"{len(self.reservations_created)} reservations (they lapse by {latest})")
+        return out
+
+    async def acquire_extra(self, payer: str) -> str:
+        """A second, separate access token for ``payer`` (not cached)."""
+        ch = self.challenge
+        method = next((m for m in ch.get("methods", []) if m in INSTANT), None) or (ch.get("methods") or ["card"])[0]
+        intent = await self.pay(ch["price"], payer=payer, purpose="access", method=method)
+        tr = await self.call("redeem_access", {"payment_reference": intent.id})
+        expect(tr.ok, f"redeem_access for a second token of {payer} failed: {tr.describe()}")
+        return tr.payload["access_token"]
 
     async def acquire(self, payer: str) -> str:
         """Pay the 402 challenge as ``payer`` and redeem it; returns the access token."""
@@ -306,6 +370,7 @@ class Kit:
                 self.set(rid, "skip", SKIP_REASONS.get(mode, f"not checked by the kit (mode {result.mode})"))
         report.vendor_id = self.vendor_id or None
         report.results = list(self.results.values())
+        report.side_effects = self.side_effects()
         report.finished_at = utc_iso(self.clock.now())
         return report
 
@@ -373,8 +438,18 @@ class Kit:
             expect("d" not in (m.get("public_key") or {}), "public_key contains private material 'd'")
             return ""
 
+        async def sig_011() -> str:
+            from ..protocol.crypto import KeyPair
+
+            dev = KeyPair.deterministic(self.vendor_id).public_jwk()["x"]
+            if (m.get("public_key") or {}).get("x") == dev:
+                if self.allow_dev_keys:
+                    raise Skip("the vendor publishes its development key (allowed by the kit's allow_dev_keys)")
+                raise Fail("the manifest publishes the derivable development key (spec §4.2)")
+            return ""
+
         for rid, fn in (("MAN-002", man_002), ("MAN-003", man_003), ("MAN-004", man_004), ("MAN-005", man_005),
-                        ("SIG-010", sig_010)):
+                        ("SIG-010", sig_010), ("SIG-011", sig_011)):
             await self.check(rid, fn)
         self.observed.append(("manifest", m))
         await self.phase_challenge()
@@ -645,7 +720,7 @@ class Kit:
         async def acc_003() -> str:
             tr = await self.call("search_products", {}, token="at_bogus-token-for-conformance")
             expect(tr.status == 402, f"bogus token → {tr.describe()} (must be 402, never 401)")
-            return "bogus token → 402 (expiry part needs a short TTL: not checked)"
+            raise Partial("a bogus token → 402", "a token past expires_at (needs a short TTL or a frozen clock)")
 
         async def tool_001() -> str:
             tr = await self.call("catalog_info", {})
@@ -713,7 +788,9 @@ class Kit:
                 notes.append("foreign-account case skipped (pass foreign_account)")
             expect(self.tokens.get(self.payer), "a correct access payment was not granted")
             expect(not cases, "; ".join(f"{label}: {got}" for label, got, _ in cases))
-            return "; ".join(notes) or "all sub-cases behave"
+            if notes:
+                raise Partial("the other sub-cases behave", "; ".join(notes))
+            return "all sub-cases behave"
 
         async def tool_005() -> str:
             tr = await self.call("redeem_access", {"payment_reference": self.access_payment})
@@ -780,7 +857,7 @@ class Kit:
         async def conv_006() -> str:
             bad = [p["sku"] for p in listing if not SKU_RE.fullmatch(p["sku"])]
             expect(not bad, f"bad SKUs {bad[:5]}")
-            return "pattern only; reuse across runs is not checked"
+            raise Partial(f"{len(listing)} SKUs match the pattern", "that SKUs are never reused (needs two runs)")
 
         async def lc_008() -> str:
             expect(self.listing_version is not None, "no consistent listing")
@@ -1174,7 +1251,7 @@ class Kit:
 
         async def qt_004_main() -> None:
             prices = {a["sku"]: (await self.fresh(a["sku"]))["price"], b["sku"]: (await self.fresh(b["sku"]))["price"]}
-            items = {a["sku"]: 1, b["sku"]: 10}
+            items = {a["sku"]: 1, b["sku"]: 2}  # small orders: the kit buys for real
             tr = await self.quote(items)
             expect(tr.ok, f"create_quote failed: {tr.describe()}")
             holder.update(raw=tr.payload, items=items, prices=prices)
@@ -1186,7 +1263,8 @@ class Kit:
             await qt_004_main()
             problems = self.quote_problems(holder["raw"], holder["items"], holder["prices"], self.country)
             expect(not problems, "; ".join(problems))
-            return "identities checked; volume tiers and shipping policy are not published, so only their form is"
+            raise Partial("line totals, sums, total and whole-percent discounts are exact",
+                          "which volume tier and shipping rate apply (the policy is not published)")
 
         await self.check("QT-001", qt_001)
         await self.check("QT-004", qt_004)
@@ -1256,7 +1334,9 @@ class Kit:
             expect(issues[short["sku"]].get("available") == fresh["available"],
                    f"insufficient_stock issue available {issues[short['sku']].get('available')} != {fresh['available']}")
             expect(not problems, "; ".join(problems))
-            return "" if tomb else "no discontinued SKU in the catalog: two of three issue kinds checked"
+            if not tomb:
+                raise Partial("not_found and insufficient_stock issues", "a not_purchasable issue (no tombstone)")
+            return ""
 
         async def qt_003() -> str:
             tomb = next((p for p in retired() if p.get("replaced_by")), None)
@@ -1288,8 +1368,20 @@ class Kit:
             self.expect_code(tr, "quote_not_found", "another payer reserving the quote")
             return ""
 
+        async def qt_014() -> str:
+            second = await self.acquire_extra(self.payer)
+            expect(second != self.tokens[self.payer], "the vendor issued the same token twice")
+            for tool, args in (("reserve", {"quote_id": raw["quote_id"]}),
+                               ("checkout", {"quote_id": raw["quote_id"], "payment_reference": "pi_" + "0" * 24,
+                                             "idempotency_key": f"kit-{secrets.token_hex(8)}",
+                                             "shipping": {**ADDRESS, "country": self.country}})):
+                tr = await self.call(tool, args, token=second)
+                self.expect_code(tr, "access_denied", f"{tool} of another token's quote (same payer)")
+            return "reserve and checkout with a second token of the same payer are refused"
+
         for rid, fn in (("QT-005", qt_005), ("QT-006", qt_006), ("QT-007", qt_007), ("QT-012", qt_012),
-                        ("QT-002", qt_002), ("QT-003", qt_003), ("QT-013", qt_013), ("QT-008", qt_008)):
+                        ("QT-002", qt_002), ("QT-003", qt_003), ("QT-013", qt_013), ("QT-008", qt_008),
+                        ("QT-014", qt_014)):
             await self.check(rid, fn)
 
         async def lc_011() -> str:
@@ -1385,23 +1477,17 @@ class Kit:
                              f"quote to {self.country}, ship to {other}")
             return ""
 
-        async def chk_012() -> str:
-            problems, notes = [], []
-            for url in ("http://127.0.0.1:9/x", "http://169.254.169.254/", "http://user:pw@example.com/",
-                        "ftp://example.com/"):
+        async def callback_params_refused() -> list[str]:
+            problems = []
+            for url in ("http://user:pw@example.com/", "ftp://example.com/"):
                 tr = await checkout(params(bogus, callback=url))
-                param_refused = tr.rpc_error is not None and tr.rpc_error.get("code") == -32602
-                if tr.code == "invalid_request" or (param_refused and ("@" in url or url.startswith("ftp"))):
-                    continue
-                if self.allow_private_callbacks and "@" not in url and not url.startswith("ftp"):
-                    notes.append(f"{url} accepted (dev-allow mode)")
-                    continue
-                problems.append(f"{url} → {tr.describe()}")
-            expect(not problems, "; ".join(problems))
-            return "; ".join(notes)
+                if not (tr.code in ("invalid_request", "payment_invalid") or (
+                        tr.rpc_error is not None and tr.rpc_error.get("code") == -32602)):
+                    problems.append(f"{url} → {tr.describe()}")
+            return problems
 
         await self.check("CHK-003", chk_003)
-        await self.check("CHK-012", chk_012)
+        callback_param_problems = await callback_params_refused()
 
         total = _money(raw["total"])
         q2 = q1["second"]
@@ -1419,10 +1505,16 @@ class Kit:
                 return f"{label}: {tr.describe()} mismatched={mismatched}"
             return None
 
+        wrong: dict[str, Any] = {}
+
         async def chk_007() -> str:
             before = (await self.fresh(sku_a))["available"]
-            problem = await bad_payment("wrong amount", "amount", amount=total + Decimal("0.01"))
-            expect(problem is None, problem or "")
+            intent = await self.pay(total + Decimal("0.01"), payer=self.payer, purpose="order", quote_id=qid)
+            tr = await checkout(params(intent.id))
+            wrong.update(intent=intent, tr=tr)
+            mismatched = (tr.error.get("details") or {}).get("mismatched", [])
+            expect(tr.code == "payment_invalid" and "amount" in mismatched,
+                   f"wrong amount: {tr.describe()} mismatched={mismatched}")
             again = await self.call("reserve", {"quote_id": qid}, payer=self.payer)
             expect(again.ok and again.payload["reservation_id"] == rsv_id and again.payload["status"] == "held",
                    f"reservation no longer held after a rejected checkout: {again.describe()}")
@@ -1440,9 +1532,11 @@ class Kit:
                 if p:
                     problems.append(p)
             else:
-                note = "destination case skipped (pass foreign_account); amount checked by CHK-007"
+                note = "the wrong-destination case (pass foreign_account)"
             expect(not problems, "; ".join(problems))
-            return note
+            if note:
+                raise Partial("currency, purpose, vendor_id and quote_id cases (amount: CHK-007)", note)
+            return "every single-field mismatch, incl. a foreign account (amount: CHK-007)"
 
         async def chk_010() -> str:
             problem = await bad_payment("other payer", "payer_id", payer=f"{self.payer}-other")
@@ -1463,7 +1557,17 @@ class Kit:
             self.expect_code(tr, "payment_reused", "checkout with the access payment")
             return ""
 
-        for rid, fn in (("CHK-007", chk_007), ("PAY-002", pay_002), ("CHK-010", chk_010), ("CHK-011", chk_011)):
+        async def chk_015() -> str:
+            tr = wrong.get("tr")
+            expect(tr is not None, "the wrong-amount checkout did not run")
+            expect((tr.error.get("details") or {}).get("refunded") is True,
+                   f"a payment_invalid payment for the caller's own quote was not refunded: {tr.describe()}")
+            status = await self.psp_status(wrong["intent"], self.payer)
+            expect(status in (None, "refunded"), f"the PSP shows the payment {status}")
+            return "refunded" + ("" if status else " (vendor's word; the wallet cannot read the PSP)")
+
+        for rid, fn in (("CHK-007", chk_007), ("CHK-015", chk_015), ("PAY-002", pay_002), ("CHK-010", chk_010),
+                        ("CHK-011", chk_011)):
             await self.check(rid, fn)
         access_reuse = await self._capture(chk_004_a)
 
@@ -1474,7 +1578,7 @@ class Kit:
             stock_before = (await self.fresh(sku_a))["stock"]
             intent = await self.pay(total, payer=self.payer, purpose="order", quote_id=qid)
             key = f"kit-order-{secrets.token_hex(6)}"
-            args = params(intent.id, key=key)
+            args = params(intent.id, key=key, callback="http://169.254.169.254/latest/meta-data")
             tr = await checkout(args)
             expect(tr.ok, f"checkout failed: {tr.describe()}")
             order = tr.payload
@@ -1497,8 +1601,8 @@ class Kit:
         await self.check("CHK-005", chk_005)
         order = order_state.get("order")
         if order is None:
-            self.skip_all(["CHK-001", "CHK-002", "CHK-004", "CHK-014", "TOOL-016", "TOOL-018", "TOOL-019"],
-                          "no order could be placed")
+            self.skip_all(["CHK-001", "CHK-002", "CHK-004", "CHK-014", "TOOL-016", "TOOL-018", "TOOL-019", "CHK-018",
+                           "CHK-012", "CHK-009", "CHK-016"], "no order could be placed")
             return
         self.order = order
 
@@ -1536,7 +1640,8 @@ class Kit:
             expect(order.get("status_sequence") == 1 and len(order.get("status_history") or []) == 1,
                    f"status_sequence {order.get('status_sequence')} with {len(order.get('status_history') or [])} "
                    "history entries")
-            return "initial state only (merchant status changes need the admin API)"
+            raise Partial("status_sequence 1 with one history entry at checkout",
+                          "later merchant status changes (need the admin API)")
 
         async def tool_016() -> str:
             wrong = await self.call("order_status", {"order_id": order["order_id"], "order_token": "x" * 43})
@@ -1552,7 +1657,60 @@ class Kit:
             expect(tr.ok and tr.payload["order_id"] == order["order_id"], f"without Authorization → {tr.describe()}")
             return ""
 
+        async def chk_018() -> str:
+            callback = order.get("callback") or {}
+            if self.allow_private_callbacks and callback.get("status") != "refused":
+                raise Skip("the vendor runs in dev-allow mode and accepted the private callback URL")
+            expect(order.get("status") == "confirmed", "the paid checkout with a refused callback_url failed")
+            expect(callback.get("status") == "refused" and callback.get("reason"),
+                   f"order.callback {callback!r} should be {{status: refused, reason}}")
+            return "paid checkout succeeded; callback dropped"
+
+        async def chk_012() -> str:
+            problems = list(callback_param_problems)
+            callback = order.get("callback") or {}
+            if callback.get("status") != "refused":
+                if self.allow_private_callbacks:
+                    expect(not problems, "; ".join(problems))
+                    raise Partial("credentials and non-http schemes refused",
+                                  "the address policy (the vendor runs in dev-allow mode)")
+                problems.append(f"http://169.254.169.254/… was not refused: order.callback {callback!r}")
+            expect(not problems, "; ".join(problems))
+            return "metadata address dropped from a paid order; credentials and ftp refused"
+
+        async def chk_009() -> str:
+            second = await self.pay(total, payer=self.payer, purpose="order", quote_id=qid)
+            tr = await checkout(params(second.id, reservation=None))
+            expect(tr.code == "conflict", f"second payment for an ordered quote: {tr.describe()}")
+            expect((tr.error.get("details") or {}).get("refunded") is True, f"not refunded: {tr.describe()}")
+            status = await self.psp_status(second, self.payer)
+            expect(status in (None, "refunded"), f"the PSP shows the payment {status}")
+            return "conflict, refunded"
+
+        async def chk_016() -> str:
+            sku = self.pool[1]["sku"]
+            qt = await self.quote({sku: 1})
+            expect(qt.ok, f"quote failed: {qt.describe()}")
+            qid2 = qt.payload["quote_id"]
+            rsv = await self.call("reserve", {"quote_id": qid2}, payer=self.payer)
+            expect(rsv.ok, f"reserve failed: {rsv.describe()}")
+            intent = await self.pay(qt.payload["total"], payer=self.payer, purpose="order", quote_id=qid2)
+            calls = [checkout(params(intent.id, quote_id=qid2,
+                                     reservation=rsv.payload["reservation_id"] if i % 2 else None)) for i in range(4)]
+            outcomes = await asyncio.gather(*calls)
+            orders = [o for o in outcomes if o.ok]
+            others = [o.code for o in outcomes if not o.ok]
+            refunded = [o for o in outcomes if (o.error.get("details") or {}).get("refunded")]
+            expect(len(orders) == 1, f"{len(orders)} orders from one payment: {[o.describe() for o in outcomes]}")
+            expect(not refunded, "a payment that fulfilled an order was also refunded")
+            expect(all(c == "payment_reused" for c in others), f"other calls answered {others}")
+            status = await self.psp_status(intent, self.payer)
+            expect(status in (None, "succeeded"), f"the PSP shows the payment {status}")
+            return "one order; the other three concurrent calls → payment_reused"
+
         async def chk_006() -> str:
+            if not self.pending_orders:
+                raise Skip("leaves a pending bank-transfer order behind; enable with pending_orders=True")
             if "bank_transfer" not in ((self.manifest.get("payment") or {}).get("methods") or []):
                 raise Skip("the vendor does not accept bank_transfer")
             sku = self.pool[2]["sku"]
@@ -1566,7 +1724,8 @@ class Kit:
             return ""
 
         for rid, fn in (("CHK-001", chk_001), ("CHK-002", chk_002), ("CHK-004", chk_004), ("TOOL-019", tool_019),
-                        ("CHK-014", chk_014), ("TOOL-016", tool_016), ("TOOL-018", tool_018), ("CHK-006", chk_006)):
+                        ("CHK-014", chk_014), ("TOOL-016", tool_016), ("TOOL-018", tool_018), ("CHK-018", chk_018),
+                        ("CHK-012", chk_012), ("CHK-009", chk_009), ("CHK-016", chk_016), ("CHK-006", chk_006)):
             await self.check(rid, fn)
 
     async def _capture(self, fn: Callable[[], Awaitable[Any]]) -> str | None:
@@ -1584,47 +1743,64 @@ class Kit:
         async def res_006() -> str:
             payer = f"{self.payer}-cap"
             token = await self.acquire(payer)
-            sku = pool[0]["sku"]
-            outcomes = []
-            for i in range(6):
+            skus = [p["sku"] for p in self.candidates(min_available=2)][:12]
+            for i, sku in enumerate(skus, start=1):
                 qt = await self.call("create_quote", {"items": [{"sku": sku, "quantity": 1}],
                                                       "ships_to": self.country}, token=token)
-                expect(qt.ok, f"quote {i + 1} failed: {qt.describe()}")
-                outcomes.append(await self.call("reserve", {"quote_id": qt.payload["quote_id"]}, token=token))
-            expect(all(o.ok for o in outcomes[:5]), f"first five reservations: {[o.describe() for o in outcomes[:5]]}")
-            self.expect_code(outcomes[5], "rate_limited", "sixth held reservation")
-            return ""
+                expect(qt.ok, f"quote {i} failed: {qt.describe()}")
+                tr = await self.call("reserve", {"quote_id": qt.payload["quote_id"]}, token=token)
+                if tr.code == "rate_limited":
+                    expect(i > 1, "the first reservation was rate limited")
+                    return f"cap of {i - 1} held reservations" + ("" if i == 6 else " (configured; default 5)")
+                expect(tr.ok, f"reservation {i}: {tr.describe()}")
+            raise Fail(f"{len(skus)} held reservations by one payer and no rate_limited")
 
         async def res_001() -> str:
-            limit = min(int(self.policies.get("max_quantity_per_line", 1000)), 1000)
             used = {p["sku"] for p in pool[:3]}
-            candidates = [p for p in self.candidates(exclude=used) if 1 <= p["available"] <= limit]
-            if not candidates:
-                raise Skip("no product whose whole stock fits in one reservation")
-            scarce = min(candidates, key=lambda p: (p["available"], p["sku"]))
+            scarce = next((p for p in sorted(self.candidates(exclude=used), key=lambda p: (p["available"], p["sku"]))
+                           if 2 <= p["available"] <= 10), None)
+            if scarce is None:
+                raise Skip("needs a product with 2–10 units available (larger holds hit the per-token caps)")
             plenty = pool[0]
-            payer_a, payer_b = f"{self.payer}-res-a", f"{self.payer}-res-b"
-            token_a, token_b = await self.acquire(payer_a), await self.acquire(payer_b)
+            token_a = await self.acquire(f"{self.payer}-res-a")
+            token_b = await self.acquire(f"{self.payer}-res-b")
+            available = (await self.fresh(scarce["sku"]))["available"]
             two = await self.call("create_quote", {"items": [{"sku": plenty["sku"], "quantity": 1},
-                                                             {"sku": scarce["sku"], "quantity": 1}],
+                                                             {"sku": scarce["sku"], "quantity": available}],
                                                    "ships_to": self.country}, token=token_a)
             expect(two.ok, f"two-line quote failed: {two.describe()}")
-            available = (await self.fresh(scarce["sku"]))["available"]
-            hog = await self.call("create_quote", {"items": [{"sku": scarce["sku"], "quantity": available}],
+            hog = await self.call("create_quote", {"items": [{"sku": scarce["sku"], "quantity": 1}],
                                                    "ships_to": self.country}, token=token_b)
-            expect(hog.ok, f"quote for the whole stock failed: {hog.describe()}")
-            held = await self.call("reserve", {"quote_id": hog.payload["quote_id"]}, token=token_b)
-            expect(held.ok, f"reserving the whole stock failed: {held.describe()}")
+            expect(hog.ok and (await self.call("reserve", {"quote_id": hog.payload["quote_id"]}, token=token_b)).ok,
+                   "another payer could not hold one unit")
             before = (await self.fresh(plenty["sku"]))["available"]
             tr = await self.call("reserve", {"quote_id": two.payload["quote_id"]}, token=token_a)
-            self.expect_code(tr, "insufficient_stock", "two-line reservation with one exhausted line")
+            self.expect_code(tr, "insufficient_stock", "two-line reservation whose second line is one unit short")
             expect((await self.fresh(plenty["sku"]))["available"] == before, "the other line was partly held")
-            return f"{scarce['sku']} exhausted ({available} units held for the reservation TTL)"
+            return f"{scarce['sku']}: one unit held by another payer made the whole reservation fail"
+
+        async def res_007() -> str:
+            limit = int(self.policies.get("max_quantity_per_line", 1000))
+            used = {p["sku"] for p in pool[:3]}
+            big = next((p for p in self.candidates(min_available=20, exclude=used) if p["available"] <= limit), None)
+            if big is None:
+                raise Skip("needs a product with between 20 units and max_quantity_per_line available")
+            available = (await self.fresh(big["sku"]))["available"]
+            big = {**big, "available": available}
+            token = await self.acquire(f"{self.payer}-hog")
+            qt = await self.call("create_quote", {"items": [{"sku": big["sku"], "quantity": available}],
+                                                  "ships_to": self.country}, token=token)
+            expect(qt.ok, f"quote for the whole stock failed: {qt.describe()}")
+            tr = await self.call("reserve", {"quote_id": qt.payload["quote_id"]}, token=token)
+            expect(tr.code == "rate_limited",
+                   f"one token held the whole stock of {big['sku']} ({big['available']} units): {tr.describe()} "
+                   "(SHOULD be rate_limited)")
+            return f"{big['sku']}: a whole-stock hold by one token is refused"
 
         async def res_002() -> str:
             raise Skip("needs a product with a handful of units and many payers (merchant cooperation)")
 
-        for rid, fn in (("RES-006", res_006), ("RES-001", res_001), ("RES-002", res_002)):
+        for rid, fn in (("RES-006", res_006), ("RES-001", res_001), ("RES-007", res_007), ("RES-002", res_002)):
             await self.check(rid, fn)
 
     # ================================================================= aggregate checks
@@ -1702,7 +1878,7 @@ class Kit:
             wrong = [label for label, obj in self.signed if obj.get("object") != tags.get(label, obj.get("object"))]
             kinds = sorted({label for label, _ in self.signed})
             expect(self.signed and not wrong, f"wrong object tags on {wrong}")
-            return f"checked {kinds}; order_callback needs the admin API"
+            raise Partial(f"tags on {kinds}", "order_callback (needs the admin API)")
 
         async def sig_007() -> str:
             wrong = [label for label, obj in self.signed
@@ -1748,17 +1924,21 @@ async def _raise(exc: Exception) -> str:
 async def run_conformance(mcp_url: str, http: httpx.AsyncClient, *, wallet: Any = None,
                           payer_id: str = "conformance-kit", clock: Clock | None = None,
                           foreign_account: str | None = None, allow_private_callbacks: bool = False,
-                          max_get_product: int | None = None) -> ConformanceReport:
+                          max_get_product: int | None = None, allow_dev_keys: bool = False,
+                          pending_orders: bool = False) -> ConformanceReport:
     """Check the vendor behind ``mcp_url`` against every requirement of spec §14.
 
     ``wallet`` (a ``PaymentWallet`` for the vendor's PSP) enables the active checks; ``payer_id`` is the
     payer the kit pays as (variants with suffixes are used for second-payer checks); ``clock`` is the
     kit's notion of now (expiry and ``signed_at`` checks); ``foreign_account`` is another existing PSP
     account for the wrong-destination payment cases; ``allow_private_callbacks`` tolerates a vendor in
-    dev-allow mode accepting loopback/private callback URLs; ``max_get_product`` caps TOOL-012.
+    dev-allow mode accepting loopback/private callback URLs; ``max_get_product`` caps TOOL-012;
+    ``allow_dev_keys`` tolerates a development key (SIG-011); ``pending_orders`` lets CHK-006 leave a
+    pending bank-transfer order behind. See the module docstring for an active run's side effects.
     """
     kit = Kit(mcp_url, http, wallet=wallet, payer_id=payer_id, clock=clock, foreign_account=foreign_account,
-              allow_private_callbacks=allow_private_callbacks, max_get_product=max_get_product)
+              allow_private_callbacks=allow_private_callbacks, max_get_product=max_get_product,
+              allow_dev_keys=allow_dev_keys, pending_orders=pending_orders)
     return await kit.run()
 
 
@@ -1770,13 +1950,19 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(prog="ashre conformance", description="Check a vendor agent against ASHRE v0.2")
     parser.add_argument("mcp_url")
-    parser.add_argument("--pay", action="store_true", help="run active checks, paying via the vendor's PSP simulator")
+    parser.add_argument("--pay", action="store_true",
+                        help="run active checks through the vendor's PSP (simulator/sandbox only): pays access fees "
+                             "and order payments, places two small orders and short-lived reservations, and makes "
+                             "invalid payments the vendor should refund; all listed in the report")
     parser.add_argument("--psp-url", help="PSP base URL (default: the manifest's payment.psp_url)")
     parser.add_argument("--payer-id", default="conformance-kit")
     parser.add_argument("--foreign-account", help="another existing PSP account for wrong-destination cases")
     parser.add_argument("--allow-private-callbacks", action="store_true",
                         help="the vendor runs in dev-allow mode (loopback callback URLs accepted)")
     parser.add_argument("--max-get-product", type=int)
+    parser.add_argument("--allow-dev-keys", action="store_true", help="tolerate the derivable development key")
+    parser.add_argument("--pending-orders", action="store_true",
+                        help="let CHK-006 leave a pending bank-transfer order behind")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
 
@@ -1797,7 +1983,8 @@ def main(argv: list[str] | None = None) -> int:
             return await run_conformance(args.mcp_url, http, wallet=wallet, payer_id=args.payer_id,
                                          foreign_account=args.foreign_account,
                                          allow_private_callbacks=args.allow_private_callbacks,
-                                         max_get_product=args.max_get_product)
+                                         max_get_product=args.max_get_product, allow_dev_keys=args.allow_dev_keys,
+                                         pending_orders=args.pending_orders)
 
     report = asyncio.run(go())
     print(json.dumps(report.to_dict(), indent=2) if args.json else report.to_markdown())

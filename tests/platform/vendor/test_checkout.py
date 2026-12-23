@@ -166,12 +166,14 @@ async def test_pending_order_is_cancelled_and_stock_restored_when_the_payment_fa
     assert h.catalog.get_product("STOVE-01").stock == 20
 
 
-async def test_checkout_rejects_an_expired_reservation(h):
+async def test_an_expired_reservation_falls_back_to_the_no_reservation_path(h):  # rule 18, R2-02
     quote = h.quote({"STOVE-01": 1})
     res = h.service.reserve(quote["quote_id"], "buyer-1")
     h.clock.advance(seconds=601)  # reservation (600 s) gone, quote (900 s) still valid
-    err = await checkout_error(h, h.checkout_params(quote, h.pay_order(quote).id, reservation_id=res.reservation_id))
-    assert err.code == ErrorCode.RESERVATION_EXPIRED
+    order = await h.service.checkout(h.checkout_params(quote, h.pay_order(quote).id, reservation_id=res.reservation_id),
+                                     "buyer-1")
+    assert order["status"] == "confirmed" and order["total"] == quote["total"]
+    assert h.service.get_reservation(res.reservation_id, "buyer-1").status == "expired"
 
 
 async def test_checkout_rejects_unknown_or_mismatched_reservation(h):

@@ -24,11 +24,11 @@ def spec_rows() -> list[tuple[str, str, str, str]]:
 
 def test_catalog_matches_section_14_exactly():
     assert [(r[0], r[1], r[2], r[4]) for r in REQUIREMENTS] == spec_rows()
-    assert len(REQUIREMENTS) == 146
+    assert len(REQUIREMENTS) == 158
 
 
 def test_every_requirement_gets_exactly_one_result_slot():
     slots = blank_results()
     assert list(slots) == [r[0] for r in REQUIREMENTS]
     report = ConformanceReport("http://x.test/mcp", results=list(slots.values()))
-    assert report.summary() == {"pass": 0, "fail": 0, "skip": 146, "total": 146} and report.ok
+    assert report.summary() == {"pass": 0, "fail": 0, "skip": 158, "total": 158} and report.ok
