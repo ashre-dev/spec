@@ -57,7 +57,6 @@ from ..protocol.canonical import canonical_json
 from ..protocol.clock import Clock, SystemClock, is_past, utc_iso
 from ..protocol.ids import new_id
 from ..protocol.models import (
-    OrderStatus,
     PaymentChallenge,
     PaymentIntent,
     PaymentMethod,
