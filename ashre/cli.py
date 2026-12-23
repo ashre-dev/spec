@@ -5,7 +5,7 @@
                                                a headless buyer agent against the running stack: prints the
                                                agent-to-agent timeline, asks before it buys (unless --yes)
     ashre reset                                wipe ./var
-    ashre conformance <mcp_url>                run the vendor conformance kit (if installed)
+    ashre conformance <mcp_url> [kit flags]    run the vendor conformance kit (e.g. --pay --psp-url URL)
 
 Run it as ``uv run ashre …`` (console script) or ``uv run python -m ashre.cli …``.
 """
@@ -189,8 +189,9 @@ async def run_shop(text: str, *, registry_url: str, psp_url: str, ships_to: str 
 # --------------------------------------------------------------------------- conformance
 
 
-def run_conformance(mcp_url: str, out: Callable[[str], None] = print) -> int:
-    """Run ``ashre.conformance`` against ``mcp_url`` if it is installed."""
+def run_conformance(mcp_url: str, out: Callable[[str], None] = print, extra: Sequence[str] = ()) -> int:
+    """Run ``ashre.conformance`` against ``mcp_url`` if it is installed; ``extra`` are the kit's own flags
+    (``--pay``, ``--psp-url``, ``--json``, ...), passed through unchanged."""
     try:
         module = importlib.import_module("ashre.conformance")
     except ImportError:
@@ -199,7 +200,7 @@ def run_conformance(mcp_url: str, out: Callable[[str], None] = print) -> int:
     for name in ("main", "cli", "run_cli"):
         fn = getattr(module, name, None)
         if callable(fn):
-            result = fn([mcp_url])
+            result = fn([mcp_url, *extra])
             if inspect.isawaitable(result):
                 result = asyncio.run(result)
             return int(result or 0) if not isinstance(result, bool) else (0 if result else 1)
@@ -261,6 +262,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_conf = sub.add_parser("conformance", help="run the vendor MCP conformance kit")
     p_conf.add_argument("mcp_url")
+    p_conf.add_argument("kit_args", nargs=argparse.REMAINDER,
+                        help="flags passed to the kit, e.g. --pay --psp-url http://127.0.0.1:8101 --json")
     return parser
 
 
@@ -279,7 +282,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Removed {args.var}/" if removed else f"Nothing to remove ({args.var}/ does not exist).")
         return 0
     if args.command == "conformance":
-        return run_conformance(args.mcp_url)
+        return run_conformance(args.mcp_url, extra=args.kit_args)
     if args.command == "shop":
         try:
             snap = asyncio.run(run_shop(args.request, registry_url=args.registry, psp_url=args.psp,

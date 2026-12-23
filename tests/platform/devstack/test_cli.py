@@ -65,6 +65,16 @@ def test_conformance_runs_the_kit_when_present(monkeypatch):
     assert seen == [["http://localhost:8202/mcp"]]
 
 
+def test_conformance_passes_the_kits_own_flags_through(monkeypatch):
+    seen = []
+    kit = types.ModuleType("ashre.conformance")
+    kit.main = lambda argv: seen.append(argv) or 0
+    monkeypatch.setitem(sys.modules, "ashre.conformance", kit)
+    argv = ["conformance", "http://127.0.0.1:8202/mcp", "--pay", "--psp-url", "http://127.0.0.1:8101", "--json"]
+    assert cli.main(argv) == 0
+    assert seen == [["http://127.0.0.1:8202/mcp", "--pay", "--psp-url", "http://127.0.0.1:8101", "--json"]]
+
+
 async def test_shop_with_yes_prints_the_timeline_and_places_an_order(stack):
     lines: list[str] = []
     snap = await cli.run_shop("USB-C power bank 20000mAh", registry_url=stack.registry_url, psp_url=stack.psp_url,
