@@ -390,6 +390,17 @@ re-checks the PSP and moves it to `confirmed` (with receipt) once settled.
     check every user-supplied URL with `ashre.netpolicy.check_outbound_url`: http(s) only, no credentials,
     no `localhost`, every resolved address publicly routable (IPv4 shorthand spellings included), unless
     explicitly allowed for development. They never follow redirects and use short timeouts.
+18. **A paid checkout never fails on side issues** (R2-01, R2-02): once the order payment verifies, the
+    vendor does not reject the checkout because of its `callback_url` (an unsafe or unreachable URL is
+    dropped, and the order reports `callback: {status: "refused", reason}`) or because the reservation
+    expired (it falls back to the no-reservation path: atomic stock check at current availability; if
+    the stock is gone, rule 13 refunds the payment). Reservation expiry is evaluated after payment
+    verification.
+19. **Unclaimed payments are swept** (R2-03): a vendor whose gateway implements `PaymentLister`
+    periodically refunds succeeded order payments to its account that name this vendor, are not
+    claimed by any order, and whose quote has expired (plus the reservation TTL as grace). Buyers retry
+    PSP and checkout calls with the same idempotency keys before giving up, and keep the payment
+    reference so a later retry can finish the checkout.
 17. **Registry demotion** (R1-12): only an identity mismatch or a bad signature demotes a verified vendor.
     A transient failure (unreachable, timeout, 5xx) during `verify` or `refresh` of a verified vendor is
     recorded in its health and leaves its verified status unchanged.

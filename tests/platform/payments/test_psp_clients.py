@@ -17,9 +17,9 @@ ACCESS_META = {"purpose": "access", "vendor_id": "kestrel-outdoor"}
 
 @pytest.fixture
 async def stack(clock):
-    app = create_psp_app(clock=clock)
+    app = create_psp_app(clock=clock, admin_key="psp-admin-dev")
     http, transport = routed_client({PSP: app})
-    admin = PspAdmin(PSP, http)
+    admin = PspAdmin(PSP, http, admin_key="psp-admin-dev")
     admin.secrets = {}  # what the operator hands each vendor
     for acct in ("acct_contract", "acct_other", "acct_kestrel", "acct_voltline"):
         admin.secrets[acct] = (await admin.ensure_account(acct))["secret_key"]
@@ -176,7 +176,7 @@ async def test_unreachable_psp_is_unavailable_not_not_found(stack):
         await PspWallet(PSP, http).pay(amount="1.00", currency="EUR", pay_to=KESTREL, method="card",
                                        payer_id="buyer-1", metadata=ACCESS_META)
     assert exc.value.code == ErrorCode.UNAVAILABLE
-    assert await PspAdmin(PSP, http).healthy() is False
+    assert await PspAdmin(PSP, http, admin_key="psp-admin-dev").healthy() is False
 
 
 async def test_gateway_refunds_own_succeeded_payment_only(stack):

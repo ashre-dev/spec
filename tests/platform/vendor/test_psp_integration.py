@@ -24,15 +24,15 @@ PSP = "http://psp.test"
 
 @pytest.fixture
 async def stack(clock):
-    psp_app = create_psp_app(clock=clock)
+    psp_app = create_psp_app(clock=clock, admin_key="psp-admin-dev")
     transport = RoutingTransport({PSP: psp_app})
     http = httpx.AsyncClient(transport=transport, timeout=10.0)
-    account = await PspAdmin(PSP, http).ensure_account(ACCOUNT)
+    account = await PspAdmin(PSP, http, admin_key="psp-admin-dev").ensure_account(ACCOUNT)
     config = make_config(payment=PaymentTerms(account_id=ACCOUNT, methods=["card", "upi", "bank_transfer"],
                                               psp_url=PSP), psp_secret_key=account["secret_key"])
     vendor = create_vendor_app(config, clock=clock, http_client=http, keypair=test_keypair(config.vendor_id))
     transport.mount(config.base_url, vendor)
-    yield vendor.state.service, PspWallet(PSP, http), PspAdmin(PSP, http)
+    yield vendor.state.service, PspWallet(PSP, http), PspAdmin(PSP, http, admin_key="psp-admin-dev")
     vendor.state.service.close()
     await http.aclose()
     psp_app.state.store.close()

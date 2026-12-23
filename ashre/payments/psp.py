@@ -167,6 +167,13 @@ class PspGateway(_PspClient):
         """The intent, or ``AshreError(NOT_FOUND)`` if unknown or destined to another account."""
         return await self._scoped("GET", payment_reference)
 
+    async def list_payments(self, *, purpose: str | None = None, limit: int = 200) -> list[PaymentIntent]:
+        """``PaymentLister``: recent intents destined to this account (newest first), optionally by purpose."""
+        data = await self._request("GET", "/v1/payment_intents", params={"destination": self.account_id, "limit": limit})
+        intents = [PaymentIntent.model_validate(i) for i in data.get("data", [])]
+        intents = [i for i in intents if i.destination == self.account_id]  # defence in depth
+        return [i for i in intents if purpose is None or (i.metadata or {}).get("purpose") == purpose]
+
     async def refund(self, payment_reference: str) -> PaymentIntent:
         """Refund a ``succeeded`` payment to this account (``conflict`` otherwise; ``not_found`` if not ours)."""
         return await self._scoped("POST", payment_reference, "/refund")
@@ -178,7 +185,7 @@ class PspAdmin(_PspClient):
     Sends the simulator admin key (``X-Psp-Admin``) with every request.
     """
 
-    def __init__(self, base_url: str, http: httpx.AsyncClient, admin_key: str = DEFAULT_ADMIN_KEY) -> None:
+    def __init__(self, base_url: str, http: httpx.AsyncClient, admin_key: str) -> None:
         super().__init__(base_url, http)
         self._admin_key = admin_key
 

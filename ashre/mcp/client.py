@@ -101,7 +101,7 @@ class ToolError(McpError):
 
 WireCallback = Callable[[WireRecord], Any | Awaitable[Any]]
 
-REDACT_KEYS = frozenset({"access_token", "order_token"})
+REDACT_KEYS = frozenset({"access_token", "order_token", "payment_reference"})
 
 
 def redact(obj: Any) -> Any:
@@ -194,12 +194,18 @@ class McpClient:
         if not self.initialized:
             await self.initialize()
         result = await self._rpc("tools/call", {"name": tool, "arguments": arguments or {}}, tool=tool)
+        if not isinstance(result, dict):
+            raise McpProtocolError(JsonRpcCode.INTERNAL_ERROR, f"{tool}: tool result is not an object")
         payload = result.get("structuredContent")
         if payload is None:  # fall back to the first text block
-            import json
-
-            texts = [c.get("text", "") for c in result.get("content", []) if c.get("type") == "text"]
-            payload = json.loads(texts[0]) if texts else {}
+            content = result.get("content") if isinstance(result.get("content"), list) else []
+            texts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
+            try:
+                payload = json.loads(texts[0]) if texts else {}
+            except (ValueError, TypeError) as exc:
+                raise McpProtocolError(JsonRpcCode.INTERNAL_ERROR, f"{tool}: tool result text is not JSON") from exc
+        if not isinstance(payload, dict):
+            raise McpProtocolError(JsonRpcCode.INTERNAL_ERROR, f"{tool}: structured content is not an object")
         if result.get("isError"):
             err = payload.get("error", {}) if isinstance(payload, dict) else {}
             raise ToolError(tool, str(err.get("code", "internal_error")), str(err.get("message", "")), err.get("details"))
@@ -298,4 +304,6 @@ class McpClient:
             raise McpProtocolError(code, str(err.get("message", "")), err.get("data"), resp.status_code)
         if "result" not in data:
             raise McpTransportError(self.endpoint, "response has neither result nor error", resp.status_code)
+        if not isinstance(data["result"], dict):
+            raise McpProtocolError(JsonRpcCode.INTERNAL_ERROR, f"{method}: result is not an object", http_status=resp.status_code)
         return data["result"]

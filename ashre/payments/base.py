@@ -33,6 +33,20 @@ class PaymentGateway(Protocol):
 
 
 @runtime_checkable
+class PaymentLister(Protocol):
+    """Optional vendor-side capability: list recent payments destined to the gateway's account.
+
+    Vendors that have it sweep **unclaimed** order payments (paid, but never used by an order: the
+    buyer crashed between paying and checkout, or the checkout was rejected before the payment was
+    claimed) and refund them (PLAN §4.13 rule 13, R2-03).
+    """
+
+    account_id: str
+
+    async def list_payments(self, *, purpose: str | None = None, limit: int = 200) -> list[PaymentIntent]: ...
+
+
+@runtime_checkable
 class PaymentWallet(Protocol):
     """Buyer side. Creates and confirms a payment; returns the resulting intent.
 

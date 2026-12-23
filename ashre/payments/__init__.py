@@ -5,6 +5,6 @@
 for unit tests. ``psp`` and ``stripe`` (built in M3) talk to real processors.
 """
 
-from .base import PaymentGateway, PaymentWallet, verify_intent
+from .base import PaymentGateway, PaymentLister, PaymentWallet, verify_intent
 
-__all__ = ["PaymentGateway", "PaymentWallet", "verify_intent"]
+__all__ = ["PaymentGateway", "PaymentLister", "PaymentWallet", "verify_intent"]

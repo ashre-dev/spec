@@ -101,7 +101,7 @@ def bearer_token(request: Request) -> str | None:
 
 
 def create_psp_app(db_path: str = ":memory:", *, clock: Clock | None = None,
-                   admin_key: str = DEFAULT_ADMIN_KEY) -> FastAPI:
+                   admin_key: str) -> FastAPI:
     """Build the simulator. State lives in SQLite at ``db_path`` (``":memory:"`` for tests).
 
     ``admin_key`` (sent as ``X-Psp-Admin``) guards account management and the simulator controls.

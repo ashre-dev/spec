@@ -178,7 +178,21 @@ class InProcessStack:
         return await self.http.request(method, f"{handle.origin}{path}", headers=headers, **kwargs)
 
     async def aclose(self) -> None:
+        """Close the shared HTTP client and every service's SQLite store (best effort, R2-14)."""
         await self.http.aclose()
+        apps = [self.psp_app, self.registry_app, *(h.app for h in self.vendors.values())]
+        for app in apps:
+            for name in ("service", "store", "registry", "psp"):
+                obj = getattr(app.state, name, None)
+                for target in (obj, getattr(obj, "store", None), getattr(obj, "db", None)):
+                    close = getattr(target, "close", None)
+                    if callable(close):
+                        try:
+                            result = close()
+                            if hasattr(result, "__await__"):
+                                await result
+                        except Exception:
+                            pass
 
     async def __aenter__(self) -> "InProcessStack":
         return self

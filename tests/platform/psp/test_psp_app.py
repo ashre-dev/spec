@@ -37,7 +37,7 @@ class Psp:
 
 @pytest.fixture
 async def psp(clock):
-    app = create_psp_app(clock=clock)
+    app = create_psp_app(clock=clock, admin_key="psp-admin-dev")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as http:
         client = Psp(http)
         for acct in ("acct_kestrel", "acct_voltline"):
@@ -396,13 +396,13 @@ async def test_list_filters_by_status_newest_first(psp):
 
 async def test_state_and_secrets_persist_in_sqlite_file(tmp_path, clock):
     db = str(tmp_path / "var" / "psp.db")
-    app = create_psp_app(db, clock=clock)
+    app = create_psp_app(db, clock=clock, admin_key="psp-admin-dev")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as http:
         secret = (await http.post("/v1/accounts", json={"account_id": "acct_kestrel"}, headers=ADMIN)).json()["secret_key"]
         pi = await create(http, confirm=True, method="bank_transfer", idempotency_key="idem-persist")
     app.state.store.close()
 
-    reopened = create_psp_app(db, clock=clock)
+    reopened = create_psp_app(db, clock=clock, admin_key="psp-admin-dev")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=reopened), base_url=BASE) as http:
         bearer = {"Authorization": f"Bearer {secret}"}
         assert (await http.get(f"/v1/payment_intents/{pi['id']}", headers=bearer)).json()["status"] == "processing"

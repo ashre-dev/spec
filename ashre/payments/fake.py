@@ -111,6 +111,11 @@ class LedgerGateway:
             raise AshreError(ErrorCode.NOT_FOUND, f"payment {payment_reference!r} not found")
         return intent
 
+    async def list_payments(self, *, purpose: str | None = None, limit: int = 200) -> list[PaymentIntent]:
+        mine = [i for i in self.ledger.intents.values() if i.destination == self.account_id
+                and (purpose is None or (i.metadata or {}).get("purpose") == purpose)]
+        return sorted(mine, key=lambda i: i.created_at, reverse=True)[:limit]
+
     async def refund(self, payment_reference: str) -> PaymentIntent:
         await self.retrieve(payment_reference)  # scope check
         return self.ledger.refund(payment_reference)

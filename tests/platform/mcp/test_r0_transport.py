@@ -106,3 +106,40 @@ async def test_r1_18_non_integer_error_codes_become_protocol_errors():
     with pytest.raises(McpProtocolError):
         await McpClient("http://t.test/mcp", http).ping()
     await http.aclose()
+
+
+@pytest.mark.parametrize("result", [
+    '"just a string"',
+    '{"content": [{"type": "text", "text": "{not json"}]}',
+    '{"structuredContent": [1, 2, 3]}',
+])
+async def test_r2_04_malformed_tool_results_become_protocol_errors(result):
+    from ashre.mcp import McpProtocolError
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        import json as _json
+        req = _json.loads(msg.get("body") or b"{}")
+        if req.get("method") == "initialize":
+            body = _json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": {"protocolVersion": "2025-06-18", "serverInfo": {}}}).encode()
+        elif "id" not in req:
+            await send({"type": "http.response.start", "status": 202, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        else:
+            body = ('{"jsonrpc":"2.0","id":%d,"result":%s}' % (req["id"], result)).encode()
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": body})
+
+    http, _ = routed_client({"http://t.test": app})
+    with pytest.raises(McpProtocolError):
+        await McpClient("http://t.test/mcp", http).call("catalog_info")
+    await http.aclose()
+
+
+async def test_r2_18_payment_references_are_masked_in_wire_logs():
+    http, _ = routed_client({"http://t.test": make_server()})
+    wire = []
+    await McpClient("http://t.test/mcp", http, on_wire=wire.append).call("redeem_access", {"payment_reference": "pi_0123456789abcdef"})
+    assert "pi_0123456789abcdef" not in str(wire[-1].request)
+    await http.aclose()
