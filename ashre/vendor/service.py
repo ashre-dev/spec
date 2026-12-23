@@ -10,33 +10,41 @@ Trust rules implemented here (PLAN §2.3, §4.9, §4.13):
   ``PaymentGateway`` and checked with ``verify_intent`` — amount, currency, destination, purpose,
   vendor, quote binding, the access token's payer and the vendor's accepted methods.
 * Every payment reference is single-use across access **and** orders (``payment_reused``).
+* Quotes are bound to the access token that created them (stored as a hash): ``reserve`` and
+  ``checkout`` with another token → ``access_denied`` (PLAN §4.13.12).
 * A held, unexpired reservation honours its quote even after the quote expires or a reserved line
-  is deprecated or discontinued. When checkout must refuse an otherwise valid payment for a
-  vendor-side reason, the payment is refunded through the gateway (``details.refunded``).
+  is deprecated or discontinued.
+* Refund policy (PLAN §4.13.13): a payment that will not end in a fulfilled order is refunded —
+  checkout rejected for a vendor-side reason, ``payment_invalid`` payments of the caller's own
+  quotes, merchant cancellations; ``processing`` payments are refunded when they settle
+  (``refund_on_settle``). Before any refund the payment reference is **claimed** in the single-use
+  table, so a payment can never both fulfil an order and be refunded.
+* Access fees are payable only with instant methods (card, UPI; PLAN §4.13.14).
 * Quotes, receipts, order callbacks and registry challenge responses are Ed25519-signed with the
-  key the manifest publishes. ``order_status`` is authorized by the secret ``order_token``.
+  key the manifest publishes. ``order_status`` is authorized by the secret ``order_token``, which is
+  derived (HMAC) from the signing seed and the order id, so it is never stored.
+* Callback URLs pass ``ashre.netpolicy.check_outbound_url`` at checkout and before each delivery.
 * Stock never oversells: holds and decrements run inside ``BEGIN IMMEDIATE`` transactions.
 """
 
 from __future__ import annotations
 
+import hashlib
 import hmac
-import ipaddress
 import logging
-import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
-from urllib.parse import urlparse
+from typing import Any, Callable
 
 import httpx
 
+from ..netpolicy import UnsafeUrl, check_outbound_url
 from ..payments.base import PaymentGateway, verify_intent
 from ..protocol import money
 from ..protocol.canonical import canonical_json, sha256_hex
 from ..protocol.clock import Clock, utc_iso
-from ..protocol.crypto import KeyPair
+from ..protocol.crypto import KeyPair, b64url_decode, b64url_encode
 from ..protocol.errors import AshreError, ErrorCode
 from ..protocol.ids import new_id, new_token
 from ..protocol.models import (
@@ -52,6 +60,7 @@ from ..protocol.models import (
     PaymentChallenge,
     PaymentIntent,
     PaymentIntentStatus,
+    Policies,
     ProductStatus,
     Quote,
     QuoteIssueReason,
@@ -92,11 +101,38 @@ REFUND_ON = frozenset({ErrorCode.QUOTE_EXPIRED, ErrorCode.NOT_PURCHASABLE, Error
 
 @dataclass(frozen=True)
 class AccessContext:
-    """The paid-access grant behind a Bearer token (passed to gated tool handlers)."""
+    """The paid-access grant behind a Bearer token (passed to gated tool handlers).
+
+    ``token_hash`` identifies the token (sha256 hex); quotes are bound to it (PLAN §4.13.12).
+    """
 
     payer_id: str
     expires_at: str
     payment_reference: str
+    token_hash: str = ""
+
+
+Caller = AccessContext | str
+"""Who calls a gated service method: the ``AccessContext`` of a Bearer token (MCP tools), or a plain
+payer id for trusted in-process callers (tests, tools), which acts as the synthetic token ``payer:<id>``."""
+
+
+def as_access(caller: Caller) -> AccessContext:
+    """Normalize a ``Caller`` to an ``AccessContext``."""
+    if isinstance(caller, AccessContext):
+        return caller
+    return AccessContext(payer_id=caller, expires_at="", payment_reference="", token_hash=f"payer:{caller}")
+
+
+def _psp_gateway(base_url: str, account_id: str, http: httpx.AsyncClient, secret: str) -> Any:
+    """``PspGateway`` authenticated with the account's secret (PLAN §4.13.11)."""
+    from ..payments.psp import PspGateway  # type: ignore[import-not-found]
+
+    return PspGateway(base_url, account_id, http, secret)
+
+
+class PspSecretMissing(ValueError):
+    """A PSP is configured but the vendor has no secret for its PSP account (configuration error)."""
 
 
 class _UnavailableGateway:
@@ -118,21 +154,27 @@ class _UnavailableGateway:
 class LazyPspGateway:
     """Imports ``ashre.payments.psp.PspGateway`` on first use (built in parallel by M3)."""
 
-    def __init__(self, base_url: str, account_id: str, http_client: httpx.AsyncClient | None) -> None:
+    def __init__(self, base_url: str, account_id: str, http_client: httpx.AsyncClient | None,
+                 secret_key: str) -> None:
+        if not secret_key:
+            raise ValueError("LazyPspGateway needs the PSP account secret")
         self.base_url = base_url
         self.account_id = account_id
         self.http_client = http_client
+        self._secret_key = secret_key
         self._inner: Any = None
+
+    def __repr__(self) -> str:  # never show the secret
+        return f"LazyPspGateway({self.base_url!r}, {self.account_id!r})"
 
     def _gateway(self) -> Any:
         if self._inner is None:
             try:
-                from ..payments.psp import PspGateway  # type: ignore[import-not-found]
+                client = self.http_client or httpx.AsyncClient(timeout=10.0)
+                self._inner = _psp_gateway(self.base_url, self.account_id, client, self._secret_key)
             except ImportError as exc:
                 raise AshreError(ErrorCode.UNAVAILABLE, "PSP gateway is not installed",
                                  {"psp_url": self.base_url}) from exc
-            client = self.http_client or httpx.AsyncClient(timeout=10.0)
-            self._inner = PspGateway(self.base_url, self.account_id, client)
         return self._inner
 
     async def retrieve(self, payment_reference: str) -> PaymentIntent:
@@ -143,37 +185,30 @@ class LazyPspGateway:
 
 
 def default_gateway(config: VendorConfig, http_client: httpx.AsyncClient | None) -> PaymentGateway:
-    """The gateway used when none is injected: the PSP from ``config.payment.psp_url``, if any."""
+    """The gateway used when none is injected: the PSP from ``config.payment.psp_url``, if any.
+
+    Raises ``PspSecretMissing`` at startup when a PSP is configured without the account's secret
+    (``psp_secret_key`` / ``PSP_SECRET_KEY``): retrieving and refunding payments needs it (§4.13.11).
+    """
     if config.payment.psp_url:
-        return LazyPspGateway(config.payment.psp_url, config.payment.account_id, http_client)
+        secret = config.psp_secret()
+        if not secret:
+            raise PspSecretMissing(
+                f"{config.vendor_id}: payment.psp_url is set but psp_secret_key (PSP_SECRET_KEY) is not; the PSP "
+                f"issues it when account {config.payment.account_id} is created")
+        return LazyPspGateway(config.payment.psp_url, config.payment.account_id, http_client, secret)
     return _UnavailableGateway(config.payment.account_id, "no payment.psp_url configured")
 
 
-def check_callback_url(url: str, *, allow_private: bool) -> None:
-    """Refuse callback URLs that are not http(s), carry credentials, or (unless ``allow_private``)
-    target ``localhost`` or a loopback/private/link-local/reserved IP literal (§4.13.10)."""
-    u = urlparse(url)
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise AshreError(ErrorCode.INVALID_REQUEST, "callback_url must be an absolute http(s) URL",
-                         {"callback_url": url})
-    if u.username is not None or u.password is not None:
-        raise AshreError(ErrorCode.INVALID_REQUEST, "callback_url must not contain credentials",
-                         {"callback_url": url})
-    if allow_private:
-        return
-    host = u.hostname.lower().rstrip(".")
-    if host == "localhost" or host.endswith(".localhost"):
-        raise AshreError(ErrorCode.INVALID_REQUEST, "callback_url must not point to localhost", {"callback_url": url})
+def check_callback_url(url: str, *, allow_private: bool,
+                       resolver: Callable[[str, int], list[str]] | None = None) -> None:
+    """Refuse callback URLs that ``ashre.netpolicy.check_outbound_url`` rejects (PLAN §4.13.16): not
+    http(s), credentials, ``localhost``, or any non-public address (IP literals in every spelling, and
+    every address a host name resolves to), unless ``allow_private``. Raises ``invalid_request``."""
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or ip.is_reserved or ip.is_multicast:
-        raise AshreError(ErrorCode.INVALID_REQUEST,
-                         "callback_url must not point to a loopback, private or link-local address",
-                         {"callback_url": url})
+        check_outbound_url(url, allow_private=allow_private, resolver=resolver)
+    except UnsafeUrl as exc:
+        raise AshreError(ErrorCode.INVALID_REQUEST, f"callback_url refused: {exc}", {"callback_url": url}) from None
 
 
 def _public_order(body: dict[str, Any]) -> dict[str, Any]:
@@ -192,6 +227,7 @@ class VendorService:
         keypair: KeyPair,
         gateway: PaymentGateway,
         http_client: httpx.AsyncClient | None = None,
+        url_resolver: Callable[[str, int], list[str]] | None = None,
     ) -> None:
         if keypair.owner != config.vendor_id:
             raise ValueError(f"signing key owner {keypair.owner!r} must equal vendor_id {config.vendor_id!r}")
@@ -202,6 +238,9 @@ class VendorService:
         self.keypair = keypair
         self.gateway = gateway
         self._http = http_client
+        self.url_resolver = url_resolver
+        self._order_token_key = hmac.new(b64url_decode(keypair.seed_b64), b"ashre-order-token-v1",
+                                         hashlib.sha256).digest()
         self.store = VendorStore(config.db_path)
         self.catalog = Catalog(config, self.store, clock)
         if config.seed_products and self.catalog.product_count() == 0:
@@ -259,7 +298,7 @@ class VendorService:
             description = f"{note}. {description}"
         return PaymentChallenge(
             vendor_id=cfg.vendor_id, price=cfg.access_price, currency=cfg.currency, pay_to=cfg.pay_to,
-            methods=list(cfg.payment.methods), token_ttl_seconds=cfg.access_token_ttl_seconds, description=description,
+            methods=cfg.access_methods, token_ttl_seconds=cfg.access_token_ttl_seconds, description=description,
         ).model_dump(mode="json")
 
     @staticmethod
@@ -293,7 +332,7 @@ class VendorService:
         self._ensure_unused(payment_reference)
         intent = await self._retrieve_payment(payment_reference)
         verify_intent(intent, amount=cfg.access_price, currency=cfg.currency, destination=cfg.payment.account_id,
-                      purpose="access", vendor_id=cfg.vendor_id, allowed_methods=list(cfg.payment.methods))
+                      purpose="access", vendor_id=cfg.vendor_id, allowed_methods=cfg.access_methods)
         token = new_token("at")
         token_hash = self._token_hash(token)
         now = self.clock.now()
@@ -307,20 +346,23 @@ class VendorService:
 
     def check_access(self, token: str) -> AccessContext | None:
         """The grant for a known, unexpired token; ``None`` otherwise."""
-        row = self.store.token_get(self._token_hash(token))
+        token_hash = self._token_hash(token)
+        row = self.store.token_get(token_hash)
         if row is None or row["expires_ts"] <= self.clock.now().timestamp():
             return None
         return AccessContext(payer_id=row["payer_id"], expires_at=row["expires_at"],
-                             payment_reference=row["payment_reference"])
+                             payment_reference=row["payment_reference"], token_hash=token_hash)
 
     # ================================================================= quotes
 
-    def create_quote(self, p: CreateQuoteParams, payer_id: str) -> dict[str, Any]:
-        """Validate every line, price the order and return a signed, price-locked quote.
+    def create_quote(self, p: CreateQuoteParams, caller: Caller) -> dict[str, Any]:
+        """Validate every line, price the order and return a signed, price-locked quote bound to the
+        caller's access token.
 
         Any bad line → ``quote_rejected`` whose details are a ``QuoteRejection`` (per-line reason,
         availability, successor hint and up to three alternatives).
         """
+        ctx = as_access(caller)
         cfg = self.config
         pol = cfg.policies
         merged: dict[str, int] = {}
@@ -397,14 +439,19 @@ class VendorService:
                 pay_to=cfg.pay_to, buyer_ref=p.buyer_ref,
             )
             body = self.keypair.sign(quote.model_dump(mode="json"))
-            self.store.quote_insert(quote.quote_id, payer_id, body, quote.expires_at, expires.timestamp(),
-                                    quote.created_at)
+            self.store.quote_insert(quote.quote_id, ctx.payer_id, body, quote.expires_at, expires.timestamp(),
+                                    quote.created_at, token_hash=ctx.token_hash)
             return body
 
-    def _quote_for(self, quote_id: str, payer_id: str) -> dict[str, Any]:
+    def _quote_for(self, quote_id: str, ctx: AccessContext) -> dict[str, Any]:
+        """The caller's quote: another payer's → ``quote_not_found``; same payer, other token → ``access_denied``."""
         row = self.store.quote_get(quote_id)
-        if row is None or row["payer_id"] != payer_id:
+        if row is None or row["payer_id"] != ctx.payer_id:
             raise AshreError(ErrorCode.QUOTE_NOT_FOUND, f"no quote {quote_id}", {"quote_id": quote_id})
+        if row.get("token_hash") is not None and not hmac.compare_digest(row["token_hash"], ctx.token_hash):
+            raise AshreError(ErrorCode.ACCESS_DENIED,
+                             f"quote {quote_id} was created with another access token; request a new quote",
+                             {"quote_id": quote_id})
         return row
 
     @staticmethod
@@ -428,13 +475,16 @@ class VendorService:
 
     # ================================================================= reservations
 
-    def reserve(self, quote_id: str, payer_id: str) -> Reservation:
-        """Hold stock for a quote.
+    def reserve(self, quote_id: str, caller: Caller) -> Reservation:
+        """Hold stock for a quote (same access token that created it).
 
         One held reservation per quote (a repeat returns it, even after the quote expired); at most
-        ``max_held_reservations_per_payer`` held reservations per payer (``rate_limited``).
+        ``max_held_reservations_per_payer`` held reservations and ``max_held_units_per_payer`` held
+        units per payer (``rate_limited``).
         """
-        quote_row = self._quote_for(quote_id, payer_id)
+        ctx = as_access(caller)
+        payer_id = ctx.payer_id
+        quote_row = self._quote_for(quote_id, ctx)
         now = self.clock.now()
         lines = quote_row["body"]["lines"]
         with self.store.lock:
@@ -451,6 +501,14 @@ class VendorService:
                     raise AshreError(ErrorCode.RATE_LIMITED,
                                      f"at most {cap} held reservations per payer; check out or let one expire",
                                      {"max_held_reservations": cap})
+                units = sum(int(ln["quantity"]) for ln in lines)
+                held_units = self.store.held_units_by(payer_id, now.timestamp())
+                unit_cap = self.config.max_held_units_per_payer
+                if held_units + units > unit_cap:
+                    raise AshreError(ErrorCode.RATE_LIMITED,
+                                     f"at most {unit_cap} units may be held per payer ({held_units} held, {units} "
+                                     "requested); check out or let a reservation expire",
+                                     {"max_held_units": unit_cap, "held_units": held_units, "requested": units})
                 holds = self.store.active_holds(now.timestamp())
                 short = []
                 for line in lines:
@@ -475,10 +533,10 @@ class VendorService:
         return Reservation(reservation_id=row["reservation_id"], quote_id=row["quote_id"],
                            status=ReservationStatus(status), expires_at=row["expires_at"], lines=row["lines"])
 
-    def get_reservation(self, reservation_id: str, payer_id: str) -> Reservation:
+    def get_reservation(self, reservation_id: str, caller: Caller) -> Reservation:
         """A reservation as the payer sees it (expiry evaluated lazily)."""
         row = self.store.reservation_get(reservation_id)
-        if row is None or row["payer_id"] != payer_id:
+        if row is None or row["payer_id"] != as_access(caller).payer_id:
             raise AshreError(ErrorCode.RESERVATION_NOT_FOUND, f"no reservation {reservation_id}",
                              {"reservation_id": reservation_id})
         return self._reservation_model(row)
@@ -497,8 +555,19 @@ class VendorService:
 
     # ================================================================= checkout & orders
 
-    def _replay(self, payer_id: str, key: str, request_hash: str) -> dict[str, Any] | None:
-        prior = self.store.idem_get(payer_id, key)
+    def order_token_for(self, order_id: str) -> str:
+        """The order's secret capability: HMAC of the order id under a key derived from the signing seed
+        (32 bytes, URL-safe base64). Nothing secret is stored, and idempotent replays return the same token."""
+        return b64url_encode(hmac.new(self._order_token_key, order_id.encode("utf-8"), hashlib.sha256).digest())
+
+    def _with_token(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The order body as returned to its owner (with ``order_token``)."""
+        if body.get("order_token"):  # orders stored before tokens were derived (legacy rows)
+            return body
+        return {**body, "order_token": self.order_token_for(body["order_id"])}
+
+    def _replay(self, ctx: AccessContext, key: str, request_hash: str) -> dict[str, Any] | None:
+        prior = self.store.idem_get(ctx.payer_id, key)
         if prior is None:
             return None
         if prior["request_hash"] != request_hash:
@@ -506,7 +575,14 @@ class VendorService:
                              "idempotency_key was already used with a different request",
                              {"idempotency_key": key, "order_id": prior["order_id"]})
         order = self.store.order_get(prior["order_id"])
-        return order["body"] if order else None
+        if order is None:
+            return None
+        quote = self.store.quote_get(order["quote_id"])
+        if quote is not None and quote.get("token_hash") is not None and \
+                not hmac.compare_digest(quote["token_hash"], ctx.token_hash):
+            raise AshreError(ErrorCode.ACCESS_DENIED, "this order was placed with another access token",
+                             {"idempotency_key": key})
+        return self._with_token(order["body"])
 
     def _receipt(self, order: dict[str, Any], issued_at: str) -> dict[str, Any]:
         receipt = Receipt(
@@ -518,52 +594,63 @@ class VendorService:
         )
         return self.keypair.sign(receipt.model_dump(mode="json"))
 
-    async def checkout(self, p: CheckoutParams, payer_id: str) -> dict[str, Any]:
+    async def checkout(self, p: CheckoutParams, caller: Caller) -> dict[str, Any]:
         """Place the order for a quote, paid by a verified order payment (PLAN §4.13).
 
-        Idempotent per (payer, ``idempotency_key``). Honours locked prices until the quote expires,
-        and beyond that while a held reservation exists. A ``processing`` payment (bank transfer)
-        yields ``pending_payment`` without a receipt; ``order_status`` confirms it once settled.
-        Vendor-side refusals of a valid payment refund it (``details.refunded``).
+        Idempotent per (payer, ``idempotency_key``). The quote must have been created with the calling
+        access token. Honours locked prices until the quote expires, and beyond that while a held
+        reservation exists. A ``processing`` payment (bank transfer) yields ``pending_payment`` without
+        a receipt; ``order_status`` confirms it once settled. Valid payments refused for a vendor-side
+        reason, and ``payment_invalid`` payments of the caller's own quotes, are claimed and refunded
+        (``details.refunded``; ``details.refund_on_settle`` for processing payments).
         """
+        ctx = as_access(caller)
         cfg = self.config
+        await self._sweep_refunds_if_due()
         request_hash = sha256_hex(canonical_json(p.model_dump(mode="json")))
-        replay = self._replay(payer_id, p.idempotency_key, request_hash)
+        replay = self._replay(ctx, p.idempotency_key, request_hash)
         if replay is not None:
             return replay
 
-        quote_row = self._quote_for(p.quote_id, payer_id)
+        quote_row = self._quote_for(p.quote_id, ctx)
         quote = quote_row["body"]
         if p.shipping.country != quote["ships_to"]:
             raise AshreError(ErrorCode.SHIPS_TO_UNSUPPORTED,
                              f"shipping country {p.shipping.country} differs from the quote's {quote['ships_to']}",
                              {"shipping_country": p.shipping.country, "quote_ships_to": quote["ships_to"]})
         if p.callback_url:
-            check_callback_url(p.callback_url, allow_private=cfg.allow_private_callbacks)
+            check_callback_url(p.callback_url, allow_private=cfg.allow_private_callbacks, resolver=self.url_resolver)
         if p.reservation_id:
-            self._check_reservation(p.reservation_id, p.quote_id, payer_id, self.clock.now())
+            self._check_reservation(p.reservation_id, p.quote_id, ctx.payer_id, self.clock.now())
 
         self._ensure_unused(p.payment_reference)
         intent = await self._retrieve_payment(p.payment_reference)
-        verify_intent(intent, amount=quote["total"], currency=quote["currency"], destination=cfg.payment.account_id,
-                      purpose="order", vendor_id=cfg.vendor_id, quote_id=p.quote_id, allow_processing=True,
-                      payer_id=payer_id, allowed_methods=list(cfg.payment.methods))
         try:
-            return self._place_order(p, payer_id, quote_row, intent, request_hash)
+            verify_intent(intent, amount=quote["total"], currency=quote["currency"], destination=cfg.payment.account_id,
+                          purpose="order", vendor_id=cfg.vendor_id, quote_id=p.quote_id, allow_processing=True,
+                          payer_id=ctx.payer_id, allowed_methods=list(cfg.payment.methods))
+        except AshreError as exc:
+            if exc.code == ErrorCode.PAYMENT_INVALID and self._refundable_invalid(intent, ctx):
+                raise await self._claim_and_refund(exc, intent, reason="payment_invalid", ref_id=p.quote_id) from None
+            raise
+        try:
+            return self._place_order(p, ctx, quote_row, intent, request_hash)
         except AshreError as exc:
             if exc.code in REFUND_ON:
-                raise await self._refund_backstop(exc, p.payment_reference) from None
+                raise await self._claim_and_refund(exc, intent, reason=f"checkout_rejected:{exc.code}",
+                                                   ref_id=p.quote_id) from None
             raise
 
-    def _place_order(self, p: CheckoutParams, payer_id: str, quote_row: dict[str, Any], intent: PaymentIntent,
+    def _place_order(self, p: CheckoutParams, ctx: AccessContext, quote_row: dict[str, Any], intent: PaymentIntent,
                      request_hash: str) -> dict[str, Any]:
         """Atomically re-check, commit stock and create the order (one ``BEGIN IMMEDIATE`` transaction)."""
         cfg = self.config
+        payer_id = ctx.payer_id
         quote = quote_row["body"]
         lines = quote["lines"]
         with self.store.lock:
             with self.store.tx():
-                replay = self._replay(payer_id, p.idempotency_key, request_hash)
+                replay = self._replay(ctx, p.idempotency_key, request_hash)
                 if replay is not None:
                     return replay
                 self._ensure_unused(p.payment_reference)
@@ -604,28 +691,108 @@ class VendorService:
                     payment_reference=p.payment_reference, shipping_address=p.shipping, created_at=at, updated_at=at,
                     status_history=[StatusChange(status=status, at=at,
                                                  note=None if settled else "awaiting payment settlement")],
-                    order_token=secrets.token_urlsafe(32),
                 ).model_dump(mode="json")
+                order.pop("order_token", None)  # derived on demand, never stored (R1-28)
                 if settled:
                     order["receipt"] = self._receipt(order, at)
                 self.store.order_insert(order, p.callback_url)
                 self.store.redeemed_insert(p.payment_reference, "order", at, order["order_id"])
                 self.store.idem_insert(payer_id, p.idempotency_key, request_hash, order["order_id"], at)
             self.catalog.refresh(ln["sku"] for ln in lines)
-        return order
+        return self._with_token(order)
 
-    async def _refund_backstop(self, exc: AshreError, payment_reference: str) -> AshreError:
-        """Refund a valid payment the vendor could not honour; return ``exc`` with ``details.refunded``."""
-        details = {**exc.details, "payment_reference": payment_reference}
+    # ================================================================= refunds (PLAN §4.13.13)
+
+    def _refundable_invalid(self, intent: PaymentIntent, ctx: AccessContext) -> bool:
+        """A ``payment_invalid`` payment the vendor refunds: destined to its own account, naming this
+        vendor, made by the calling payer for one of the calling token's own quotes, and holding money
+        (succeeded or processing). Payments that cannot be tied to the caller's quote are left alone, so
+        nobody can make the vendor refund someone else's payment."""
+        md = intent.metadata or {}
+        if intent.status not in (PaymentIntentStatus.SUCCEEDED, PaymentIntentStatus.PROCESSING):
+            return False
+        if intent.destination != self.config.payment.account_id or md.get("vendor_id") != self.config.vendor_id:
+            return False
+        if intent.payer_id != ctx.payer_id or not md.get("quote_id"):
+            return False
+        quote = self.store.quote_get(md["quote_id"])
+        return (quote is not None and quote["payer_id"] == ctx.payer_id and quote.get("token_hash") is not None
+                and hmac.compare_digest(quote["token_hash"], ctx.token_hash))
+
+    async def _claim_and_refund(self, exc: AshreError, intent: PaymentIntent, *, reason: str,
+                                ref_id: str | None) -> AshreError:
+        """Claim the payment in the single-use table, then refund it (or schedule the refund for when a
+        processing payment settles). A failed claim means another request used the payment: nothing is
+        refunded and the answer is ``payment_reused``. Returns the error to raise."""
+        ref = intent.id
+        at = utc_iso(self.clock.now())
+        processing = intent.status == PaymentIntentStatus.PROCESSING
+        with self.store.lock:
+            with self.store.tx():
+                if not self.store.redeemed_claim(ref, "refund", at, ref_id):
+                    used = self.store.redeemed_get(ref) or {}
+                    return AshreError(ErrorCode.PAYMENT_REUSED, f"payment {ref} was already used",
+                                      {"payment_reference": ref, "used_for": used.get("purpose")})
+                self.store.refund_insert(ref, reason, ref_id, "on_settle" if processing else "refunding", at)
+        details = {**exc.details, "payment_reference": ref}
+        if processing:
+            details.update(refunded=False, refund_pending=True, refund_on_settle=True)
+            return AshreError(exc.code, exc.message + "; the payment will be refunded when it settles", details)
+        details.update(await self._execute_refund(ref))
+        suffix = ("; the payment was refunded" if details["refunded"]
+                  else "; the refund is pending and will be retried")
+        return AshreError(exc.code, exc.message + suffix, details)
+
+    async def _execute_refund(self, payment_reference: str) -> dict[str, Any]:
+        """Refund a claimed payment through the gateway and record the outcome. Never raises."""
         try:
             await self.gateway.refund(payment_reference)
-            details["refunded"] = True
-        except Exception as refund_exc:  # e.g. a still-processing bank transfer cannot be refunded yet
-            log.warning("refund of %s failed: %s", payment_reference, refund_exc)
-            details["refunded"] = False
-            details["refund_error"] = getattr(refund_exc, "message", None) or str(refund_exc) or type(refund_exc).__name__
-        suffix = "; the payment was refunded" if details["refunded"] else "; the refund failed, contact the vendor"
-        return AshreError(exc.code, exc.message + suffix, details)
+        except Exception as exc:  # PSP unavailable, or still processing: keep it due, retry later
+            message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+            log.warning("refund of %s failed: %s", payment_reference, message)
+            self.store.refund_update(payment_reference, "pending", utc_iso(self.clock.now()), message)
+            return {"refunded": False, "refund_pending": True, "refund_error": message}
+        self.store.refund_update(payment_reference, "refunded", utc_iso(self.clock.now()))
+        return {"refunded": True}
+
+    async def process_refunds(self, limit: int = 100) -> dict[str, Any]:
+        """Act on due refunds: refund settled payments, keep waiting on processing ones, and close those
+        whose payment failed (no money moved). Used lazily and by ``POST /admin/maintenance/refunds``."""
+        out: dict[str, list[str]] = {"refunded": [], "waiting": [], "void": [], "failed": []}
+        for row in self.store.refunds_due(limit, self._stale_refund_cutoff()):
+            ref = row["payment_reference"]
+            now = utc_iso(self.clock.now())
+            try:
+                intent = await self.gateway.retrieve(ref)
+            except Exception as exc:
+                message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+                self.store.refund_update(ref, row["status"], now, message)
+                out["failed"].append(ref)
+                continue
+            if intent.status == PaymentIntentStatus.SUCCEEDED:
+                outcome = await self._execute_refund(ref)
+                out["refunded" if outcome["refunded"] else "failed"].append(ref)
+            elif intent.status == PaymentIntentStatus.PROCESSING:
+                self.store.refund_update(ref, "on_settle", now)
+                out["waiting"].append(ref)
+            elif intent.status == PaymentIntentStatus.REFUNDED:
+                self.store.refund_update(ref, "refunded", now)
+                out["refunded"].append(ref)
+            else:  # failed / never confirmed: nothing was paid, nothing to give back
+                self.store.refund_update(ref, "void", now, f"payment {intent.status.value}")
+                out["void"].append(ref)
+        return {**out, "due": self.store.refunds_due_count(self._stale_refund_cutoff())}
+
+    def _stale_refund_cutoff(self) -> str:
+        """In-flight (``refunding``) rows untouched for 5 minutes are retried by the sweep."""
+        return utc_iso(self.clock.now() - timedelta(minutes=5))
+
+    async def _sweep_refunds_if_due(self) -> None:
+        if self.store.refunds_due_count(self._stale_refund_cutoff()):
+            try:
+                await self.process_refunds(limit=20)
+            except Exception:  # never let bookkeeping break a buyer call
+                log.exception("refund sweep failed")
 
     def _restore_stock(self, lines: list[dict[str, Any]]) -> None:
         for line in lines:
@@ -675,22 +842,24 @@ class VendorService:
         """The order, authorized by its secret ``order_token`` (constant-time compare).
 
         Unknown orders and wrong tokens are indistinguishable (``not_found``). Re-checks the
-        processor while ``pending_payment``.
+        processor while ``pending_payment``, and processes due refunds.
         """
         row = self.store.order_get(order_id)
-        expected = (row["body"].get("order_token") or "") if row else ""
+        expected = ((row["body"].get("order_token") or self.order_token_for(order_id)) if row else "")
         if row is None or not hmac.compare_digest(expected.encode("utf-8"), order_token.encode("utf-8")):
             raise AshreError(ErrorCode.NOT_FOUND, f"no order {order_id} for this order_token", {"order_id": order_id})
         if row["status"] == OrderStatus.PENDING_PAYMENT.value:
             await self._recheck_payment(order_id)
             row = self.store.order_get(order_id) or row
-        return row["body"]
+        await self._sweep_refunds_if_due()
+        return self._with_token(row["body"])
 
     # ================================================================= merchant operations
 
     def _admin_order_view(self, row: dict[str, Any]) -> dict[str, Any]:
         return {**_public_order(row["body"]), "callback_url": row["callback_url"],
-                "callbacks": self.store.callbacks_for(row["order_id"])}
+                "callbacks": self.store.callbacks_for(row["order_id"]),
+                "refund": self.store.refund_get(row["payment_reference"])}
 
     def admin_orders(self, status: str | None, page: int, page_size: int) -> dict[str, Any]:
         """Back-office order list (newest first) with callback delivery history."""
@@ -706,8 +875,15 @@ class VendorService:
 
     async def set_order_status(self, order_id: str, status: OrderStatus, *, note: str | None = None,
                                tracking_number: str | None = None) -> dict[str, Any]:
-        """Merchant moves an order (packed/shipped/delivered/cancelled) and the buyer gets a signed callback."""
+        """Merchant moves an order (packed/shipped/delivered/cancelled) and the buyer gets a signed callback.
+
+        Cancelling a paid order refunds its payment; cancelling a ``pending_payment`` order refunds the
+        payment when it settles (PLAN §4.13.13). Returns ``{"order": Order, "callback": {attempted,
+        delivered, http_status, sequence, error, ...}, "refund": ...}`` (console-ux §12.7); ``attempted`` is
+        false when the order has no callback URL, ``refund`` is null unless the order was cancelled.
+        """
         status = OrderStatus(status)
+        refund_status: str | None = None
         with self.store.lock:
             with self.store.tx():
                 row = self.store.order_get(order_id)
@@ -721,16 +897,33 @@ class VendorService:
                 body = row["body"]
                 if tracking_number:
                     body["tracking_number"] = tracking_number
-                self._append_status(body, status, utc_iso(self.clock.now()), note)
+                at = utc_iso(self.clock.now())
+                self._append_status(body, status, at, note)
                 if status == OrderStatus.CANCELLED:
                     self._restore_stock(body["lines"])
+                    refund_status = "on_settle" if current == OrderStatus.PENDING_PAYMENT else "refunding"
+                    self.store.refund_insert(row["payment_reference"], "order_cancelled", order_id, refund_status, at)
                 self.store.order_update(body)
             if status == OrderStatus.CANCELLED:
                 self.catalog.refresh(ln["sku"] for ln in body["lines"])
-        delivery = None
+        refund = None
+        if refund_status == "refunding":
+            refund = {"payment_reference": row["payment_reference"], **await self._execute_refund(row["payment_reference"])}
+        elif refund_status == "on_settle":
+            refund = {"payment_reference": row["payment_reference"], **await self.process_refunds_for(row["payment_reference"])}
         if row["callback_url"]:
             delivery = await self._deliver_callback(body, row["callback_url"])
-        return {"order": _public_order(body), "callback": delivery}
+        else:
+            delivery = {"attempted": False, "delivered": False, "http_status": None, "sequence": None, "error": None}
+        return {"order": _public_order(body), "callback": delivery, "refund": refund}
+
+    async def process_refunds_for(self, payment_reference: str) -> dict[str, Any]:
+        """Settle one due refund now if its payment already settled; report its state."""
+        await self.process_refunds()
+        row = self.store.refund_get(payment_reference) or {}
+        state = row.get("status")
+        return {"refunded": state == "refunded", "refund_pending": state in ("pending", "on_settle"),
+                "refund_on_settle": state == "on_settle"}
 
     def _http_client(self) -> httpx.AsyncClient:
         if self._http is None:
@@ -738,7 +931,8 @@ class VendorService:
         return self._http
 
     async def _deliver_callback(self, order: dict[str, Any], url: str) -> dict[str, Any]:
-        """POST a signed ``OrderCallback`` (no redirects, short timeout); record and return the outcome.
+        """POST a signed ``OrderCallback`` (URL policy re-checked, no redirects, short timeout); record and
+        return the outcome.
 
         ``sequence`` is the order's ``status_sequence`` for the change being reported: the checkout
         status is 1, so the first callback carries 2. Never raises.
@@ -753,7 +947,7 @@ class VendorService:
         http_status: int | None = None
         error: str | None = None
         try:
-            check_callback_url(url, allow_private=self.config.allow_private_callbacks)
+            check_callback_url(url, allow_private=self.config.allow_private_callbacks, resolver=self.url_resolver)
             resp = await self._http_client().post(
                 url, json=body, timeout=self.config.callback_timeout_seconds, follow_redirects=False,
                 headers={"X-Ashre-Vendor": self.config.vendor_id, "X-Ashre-Event": callback.event},
@@ -770,11 +964,14 @@ class VendorService:
             self.store.callback_insert(order["order_id"], url, order["status"], at, delivered, http_status, error)
         except Exception:  # recording must never break the admin action
             log.exception("could not record callback delivery for %s", order["order_id"])
-        return {"url": url, "status": order["status"], "at": at, "delivered": delivered, "http_status": http_status,
-                "error": error, "callback": body}
+        return {"attempted": True, "delivered": delivered, "http_status": http_status, "sequence": sequence,
+                "error": error, "event_id": callback.event_id, "url": url, "status": order["status"], "at": at,
+                "callback": body}
 
     def stats(self) -> dict[str, Any]:
-        """Merchant dashboard numbers: catalog, inventory, orders and revenue."""
+        """Merchant dashboard numbers (console-ux §12.7): ``catalog`` (``CatalogStats``), ``orders``
+        (``count`` and non-zero ``by_status``), ``revenue`` (paid orders), ``policies``; plus
+        ``feed``, ``lifecycle``, ``categories``, ``inventory`` and ``access`` details."""
         cat = self.catalog
         now = self.clock.now()
         with cat.lock:
@@ -785,24 +982,39 @@ class VendorService:
             units = sum(int(r["stock"]) for r in rows if r["status"] != lifecycle.DISCONTINUED)
             out_of_stock = sum(1 for r in rows if r["status"] != lifecycle.DISCONTINUED and cat.available(r, holds) <= 0)
             by_status = self.store.order_totals_by_status()
-            orders = {s.value: by_status.get(s.value, (0, []))[0] for s in OrderStatus}
+            orders = {s.value: by_status[s.value][0] for s in OrderStatus if by_status.get(s.value, (0, []))[0]}
             revenue = sum((Decimal(t) for s in PAID_STATUSES for t in by_status.get(s.value, (0, []))[1]), money.ZERO)
             return {
                 "vendor_id": self.config.vendor_id,
                 "name": self.config.name,
-                "catalog": {
-                    "version": stats.version, "digest": stats.digest, "updated_at": stats.updated_at,
-                    "product_count": stats.product_count,
-                    "by_status": {"active": stats.active_count, "deprecated": stats.deprecated_count,
-                                  "discontinued": stats.discontinued_count},
-                    "past_sunset": past_sunset,
-                    "categories": [c.model_dump() for c in cat.category_counts()],
-                    "events_retained": self.store.event_count(),
-                    "oldest_retained_version": cat.oldest_retained_version(),
-                },
+                "catalog": stats.model_dump(mode="json"),
+                "orders": {"count": sum(orders.values()), "by_status": orders},
+                "revenue": {"total": money.format_amount(revenue), "currency": self.config.currency},
+                "policies": self.config.policies.model_dump(mode="json"),
+                "feed": {"events_retained": self.store.event_count(),
+                         "oldest_retained_version": cat.oldest_retained_version()},
+                "lifecycle": {"past_sunset": past_sunset},
+                "categories": [c.model_dump() for c in cat.category_counts()],
                 "inventory": {"units_in_stock": units, "units_held": sum(holds.values()), "out_of_stock": out_of_stock,
                               "active_reservations": self.store.reservations_active_count(now.timestamp())},
-                "orders": {"total": sum(orders.values()), "by_status": orders},
-                "revenue": {"currency": self.config.currency, "amount": money.format_amount(revenue)},
                 "access": {"active_tokens": self.store.tokens_active(now.timestamp())},
+                "refunds": self.store.refunds_by_status(),
             }
+
+    def update_policies(self, **changes: Any) -> Policies:
+        """Change lifecycle/commercial policies at runtime (e.g. shrink ``feed_retention_events``).
+
+        Validated as a whole ``Policies``; the manifest and ``catalog_info`` reflect the change at
+        once, and a smaller feed retention prunes old events immediately.
+        """
+        unknown = sorted(set(changes) - set(Policies.model_fields))
+        if unknown:
+            raise AshreError(ErrorCode.INVALID_REQUEST, f"unknown policies: {', '.join(unknown)}", {"fields": unknown})
+        try:
+            policies = Policies.model_validate({**self.config.policies.model_dump(), **changes})
+        except ValueError as exc:
+            raise AshreError(ErrorCode.INVALID_REQUEST, "invalid policies", {"error": str(exc)}) from None
+        with self.catalog.lock:
+            self.config.policies = policies
+            self.catalog.prune()
+        return policies

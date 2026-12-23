@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from ..protocol.crypto import KeyPair
 from ..protocol.models import (
@@ -29,6 +29,13 @@ from ..protocol.models import (
     VendorId,
 )
 from ..seed.models import ShippingPolicy, VolumeTier
+
+INSTANT_METHODS = ("card", "upi")
+"""Payment methods that settle immediately. Access fees are only payable with these (PLAN §4.13.14)."""
+
+
+class DevKeyRefused(RuntimeError):
+    """The vendor would sign with the derivable development key outside dev mode (PLAN §4.13.15)."""
 
 
 class VendorConfig(BaseModel):
@@ -62,6 +69,18 @@ class VendorConfig(BaseModel):
     allow_private_callbacks: bool = False
     """Allow ``callback_url``s on loopback/private/link-local IPs or ``localhost`` (dev stack only)."""
     max_held_reservations_per_payer: int = Field(default=5, ge=1, le=1000)
+    max_held_units_per_payer: int = Field(default=1000, ge=1)
+    """Units one payer may hold across its held reservations (R1-16)."""
+    dev_mode: bool = False
+    """Development mode: allows the derivable dev signing key and serves ``/docs`` (PLAN §4.13.15)."""
+    psp_secret_key: SecretStr | None = None
+    """Secret for the vendor's PSP account (PLAN §4.13.11). Never served, logged or shown in admin views."""
+
+    @model_validator(mode="after")
+    def _instant_access_method(self) -> "VendorConfig":
+        if not any(m in INSTANT_METHODS for m in self.payment.methods):
+            raise ValueError("payment.methods needs an instant method (card or upi): access fees are paid with one")
+        return self
 
     @field_validator("base_url")
     @classmethod
@@ -95,11 +114,24 @@ class VendorConfig(BaseModel):
         """The HTTP 402 price for catalog access."""
         return AccessTerms(price=self.access_price, currency=self.currency, token_ttl_seconds=self.access_token_ttl_seconds)
 
+    @property
+    def access_methods(self) -> list[str]:
+        """Methods offered for access fees: the instant ones among ``payment.methods`` (PLAN §4.13.14)."""
+        return [m for m in self.payment.methods if m in INSTANT_METHODS]
+
     def keypair(self) -> KeyPair:
-        """The vendor signing key: from ``signing_seed_b64``, else a deterministic dev key."""
+        """The vendor signing key: from ``signing_seed_b64``, else the derivable dev key (dev mode only)."""
         if self.signing_seed_b64:
             return KeyPair.from_seed_b64(self.signing_seed_b64, self.vendor_id)
         return KeyPair.deterministic(self.vendor_id)
+
+    def is_dev_key(self, keypair: KeyPair) -> bool:
+        """True when ``keypair`` is the development key anyone can derive from the vendor id."""
+        return keypair.public_raw == KeyPair.deterministic(self.vendor_id).public_raw
+
+    def psp_secret(self) -> str | None:
+        """The PSP account secret in clear (only for constructing the gateway)."""
+        return self.psp_secret_key.get_secret_value() if self.psp_secret_key is not None else None
 
     # ----------------------------------------------------------------- seed datasets
 
@@ -115,6 +147,8 @@ class VendorConfig(BaseModel):
         psp_url: str | None = None,
         mcp_path: str = "/mcp",
         allow_private_callbacks: bool = False,
+        dev_mode: bool = False,
+        psp_secret_key: str | None = None,
     ) -> "VendorConfig":
         """Build a config from ``ashre.seed.load_catalog(vendor_id)`` (profile + products).
 
@@ -148,4 +182,6 @@ class VendorConfig(BaseModel):
             homepage=profile.homepage,
             seed_products=list(catalog.products),
             allow_private_callbacks=allow_private_callbacks,
+            dev_mode=dev_mode,
+            psp_secret_key=psp_secret_key,
         )

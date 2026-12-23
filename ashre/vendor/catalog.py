@@ -257,7 +257,11 @@ class Catalog:
         with self.lock:
             now = self.clock.now()
             holds = self.holds(now)
-            scores = self._index.score(p.query) if p.query else None
+            query = (p.query or "").strip()
+            scores = self._index.score(query) if query else None
+            if query and scores is None:  # only stop words or punctuation: nothing matches (R1-27)
+                return SearchResult(total=0, page=p.page, page_size=p.page_size, catalog_version=self.version(),
+                                    results=[])
             hits: list[tuple[dict[str, Any], int, float | None]] = []
             for sku in self._skus:
                 row = self._rows[sku]
@@ -361,28 +365,30 @@ class Catalog:
 
     def admin_list(self, q: str | None, status: str | None, category: str | None, page: int,
                    page_size: int) -> dict[str, Any]:
-        """Back-office listing over every status; relevance order with ``q``, else SKU order."""
+        """Back-office listing over every status, always in SKU order (console-ux §12.7).
+
+        ``q`` keeps products whose SKU contains it (case-insensitive) or that match **every**
+        query term (name, tags, brand, description, attributes, SKU); a ``q`` without usable terms
+        (only stop words) matches only by SKU substring, like the public search (R1-27).
+        """
         with self.lock:
             now = self.clock.now()
             holds = self.holds(now)
-            scores = self._index.score(q) if q else None
-            hits: list[tuple[float, str]] = []
+            needle = q.strip().upper() if q else ""
+            matching = (self._index.matches_all(q) or set()) if needle else None
+            hits: list[str] = []
             for sku in self._skus:
                 row = self._rows[sku]
                 if status and row["status"] != status:
                     continue
                 if category and row["category"] != category:
                     continue
-                score = 0.0
-                if scores is not None:
-                    score = scores.get(sku, 0.0)
-                    if not score:
-                        continue
-                hits.append((-score, sku))
-            hits.sort()
+                if matching is not None and sku not in matching and needle not in sku:
+                    continue
+                hits.append(sku)
             start = (page - 1) * page_size
             items = [self.to_product(self._rows[s], holds, now).model_dump(mode="json")
-                     for _, s in hits[start:start + page_size]]
+                     for s in hits[start:start + page_size]]
             return {"total": len(hits), "page": page, "page_size": page_size, "catalog_version": self.version(),
                     "items": items}
 
@@ -431,6 +437,13 @@ class Catalog:
         if oldest > 1:
             self.store.events_prune(oldest)
             self.store.meta_set("oldest_retained_version", str(oldest))
+
+    def prune(self) -> int:
+        """Apply the current ``feed_retention_events`` policy now; returns ``oldest_retained_version``."""
+        with self.lock:
+            with self.store.tx():
+                self._prune(self.version())
+            return self.oldest_retained_version()
 
     def _record(self, before: dict[str, Any] | None, after: dict[str, Any], etype: EventType,
                 changes: dict[str, list[Any]]) -> dict[str, Any]:
@@ -502,7 +515,7 @@ class Catalog:
             self.refresh([inp.sku])
             return self.get_product(inp.sku)
 
-    def update_product(self, sku: str, patch: dict[str, Any]) -> Product:
+    def update_product(self, sku: str, patch: dict[str, Any], *, force: bool = False) -> Product:
         """Edit content fields and/or ``stock``.
 
         Content changes bump versions and emit one event (``product.price_changed`` when the price
@@ -536,14 +549,39 @@ class Catalog:
                     etype = EventType.PRICE_CHANGED if "price" in changes else EventType.UPDATED
                     self._record(before, after, etype, changes)
                 if stock is not None and stock != before["stock"]:
+                    self._guard_stock(sku, stock, force)
                     self.store.product_set_stock(sku, stock)
             self.refresh([sku])
             return self.get_product(sku)
 
-    def set_stock(self, sku: str, *, set_to: int | None = None, delta: int | None = None) -> Product:
-        """Inventory change (absolute ``set_to`` or relative ``delta``). Never versioned."""
+    def _guard_stock(self, sku: str, new: int, force: bool) -> list[str]:
+        """Refuse stock below the units held by active reservations (``conflict``) unless ``force``, which
+        releases the newest holds of ``sku`` until they fit (R1-17). Returns released reservation ids.
+        Inside ``tx()``."""
+        now_ts = self.clock.now().timestamp()
+        held = self.store.active_holds(now_ts).get(sku, 0)
+        if new >= held:
+            return []
+        if not force:
+            raise AshreError(ErrorCode.CONFLICT,
+                             f"stock {new} for {sku} is below the {held} units held by active reservations; "
+                             "pass force=true to release those holds",
+                             {"sku": sku, "stock": new, "held": held})
+        released: list[str] = []
+        for res in self.store.held_reservations_for_sku(sku, now_ts):
+            if held <= new:
+                break
+            self.store.reservation_set_status(res["reservation_id"], "released")
+            released.append(res["reservation_id"])
+            held -= res["quantity"]
+        return released
+
+    def set_stock(self, sku: str, *, set_to: int | None = None, delta: int | None = None,
+                  force: bool = False) -> Product:
+        """Inventory change (absolute ``set_to`` or relative ``delta``). Never versioned. Going below the
+        units held by active reservations needs ``force`` (which releases the newest holds)."""
         if (set_to is None) == (delta is None):
-            raise AshreError(ErrorCode.INVALID_REQUEST, "give exactly one of 'set' or 'delta'")
+            raise AshreError(ErrorCode.INVALID_REQUEST, "give exactly one of 'stock', 'set' or 'delta'")
         with self.lock:
             with self.store.tx():
                 before = self._require_stored(sku)
@@ -551,6 +589,7 @@ class Catalog:
                 if new < 0:
                     raise AshreError(ErrorCode.INVALID_REQUEST, f"stock for {sku} cannot go below zero",
                                      {"sku": sku, "stock": before["stock"], "requested": new})
+                self._guard_stock(sku, new, force)
                 self.store.product_set_stock(sku, new)
             self.refresh([sku])
             return self.get_product(sku)
@@ -655,6 +694,7 @@ class Catalog:
                         self._record(before, after, etype, changes)
                         outcome = "updated"
                     if set_stock and inp.stock != before["stock"]:
+                        self._guard_stock(inp.sku, inp.stock, False)
                         self.store.product_set_stock(inp.sku, inp.stock)
                         stock_changed = True
             self.refresh([inp.sku])

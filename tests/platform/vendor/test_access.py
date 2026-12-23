@@ -40,7 +40,8 @@ async def test_gated_tool_without_token_returns_http_402_with_a_payment_challeng
     assert challenge.vendor_id == h.config.vendor_id and challenge.purpose == "access"
     assert challenge.price == "0.05" and challenge.currency == "EUR"
     assert challenge.pay_to.account_id == h.config.payment.account_id
-    assert challenge.methods == ["card", "upi", "bank_transfer"] and challenge.token_ttl_seconds == 3600
+    # access fees are instant-only (PLAN §4.13.14, R1-09): bank_transfer is accepted for orders, not access
+    assert challenge.methods == ["card", "upi"] and challenge.token_ttl_seconds == 3600
     assert challenge.redeem_tool == "redeem_access"
 
 
@@ -108,10 +109,11 @@ async def test_redeem_rejects_payments_that_do_not_match_the_access_price(h, kwa
     assert exc.value.code == "payment_invalid"
 
 
-async def test_redeem_rejects_unsettled_and_declined_payments(h):
+async def test_redeem_rejects_non_instant_and_declined_payments(h):
+    # access is instant-only (PLAN §4.13.14, R1-09): a bank transfer is the wrong method, not "unsettled"
     with pytest.raises(ToolError) as exc:
         await h.mcp().call("redeem_access", {"payment_reference": h.pay_access(method="bank_transfer").id})
-    assert exc.value.code == "payment_not_settled"
+    assert exc.value.code == "payment_invalid" and exc.value.details["mismatched"] == ["method"]
     with pytest.raises(ToolError) as exc:
         await h.mcp().call("redeem_access", {"payment_reference": h.pay_access("buyer-decline").id})
     assert exc.value.code == "payment_failed"

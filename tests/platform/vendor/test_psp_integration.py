@@ -27,9 +27,9 @@ async def stack(clock):
     psp_app = create_psp_app(clock=clock)
     transport = RoutingTransport({PSP: psp_app})
     http = httpx.AsyncClient(transport=transport, timeout=10.0)
-    await PspAdmin(PSP, http).ensure_account(ACCOUNT)
+    account = await PspAdmin(PSP, http).ensure_account(ACCOUNT)
     config = make_config(payment=PaymentTerms(account_id=ACCOUNT, methods=["card", "upi", "bank_transfer"],
-                                              psp_url=PSP))
+                                              psp_url=PSP), psp_secret_key=account["secret_key"])
     vendor = create_vendor_app(config, clock=clock, http_client=http, keypair=test_keypair(config.vendor_id))
     transport.mount(config.base_url, vendor)
     yield vendor.state.service, PspWallet(PSP, http), PspAdmin(PSP, http)

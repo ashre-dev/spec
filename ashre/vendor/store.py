@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS redeemed_payments (
 CREATE TABLE IF NOT EXISTS quotes (
   quote_id TEXT PRIMARY KEY,
   payer_id TEXT NOT NULL,
+  token_hash TEXT,
   body_json TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   expires_ts REAL NOT NULL,
@@ -125,7 +126,27 @@ CREATE TABLE IF NOT EXISTS callback_deliveries (
   error TEXT
 );
 CREATE INDEX IF NOT EXISTS callbacks_by_order ON callback_deliveries(order_id);
+CREATE TABLE IF NOT EXISTS refunds (
+  payment_reference TEXT PRIMARY KEY,
+  reason TEXT NOT NULL,
+  ref_id TEXT,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS refunds_by_status ON refunds(status);
 """
+
+_MIGRATIONS = (
+    ("quotes", "token_hash", "ALTER TABLE quotes ADD COLUMN token_hash TEXT"),
+)
+"""Columns added after v0.2 wave 1: ``(table, column, DDL)`` applied to older database files."""
+
+REFUND_DUE = ("pending", "on_settle")
+"""Refund rows the vendor still has to act on: ``pending`` (refund now / retry), ``on_settle`` (wait for
+the processing payment to settle, then refund). ``refunding`` rows are in flight and become due only
+when stale (a crash between claim and refund); ``refunded`` and ``void`` are final."""
 
 _PRODUCT_COLUMNS = (
     "sku", "name", "description", "category", "tags_json", "brand", "price", "currency", "stock",
@@ -193,6 +214,10 @@ class VendorStore:
                 self.conn.execute("PRAGMA synchronous=NORMAL")
             self.conn.execute("PRAGMA busy_timeout=5000")
             self.conn.executescript(SCHEMA)
+            for table, column, ddl in _MIGRATIONS:
+                columns = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                if column not in columns:
+                    self.conn.execute(ddl)
 
     def close(self) -> None:
         """Close the connection."""
@@ -337,13 +362,57 @@ class VendorStore:
         self._exec("INSERT INTO redeemed_payments (payment_reference, purpose, used_at, ref_id) VALUES (?, ?, ?, ?)",
                    (payment_reference, purpose, used_at, ref_id))
 
+    def redeemed_claim(self, payment_reference: str, purpose: str, used_at: str, ref_id: str | None) -> bool:
+        """Atomically claim a payment reference; ``False`` when it was already used (single-use table)."""
+        return self._exec(
+            "INSERT OR IGNORE INTO redeemed_payments (payment_reference, purpose, used_at, ref_id) VALUES (?, ?, ?, ?)",
+            (payment_reference, purpose, used_at, ref_id)) == 1
+
+    # ----------------------------------------------------------------- refunds (PLAN §4.13.13)
+
+    def refund_insert(self, payment_reference: str, reason: str, ref_id: str | None, status: str, at: str) -> bool:
+        """Record a refund obligation once per payment; ``False`` if one already exists."""
+        return self._exec(
+            "INSERT OR IGNORE INTO refunds (payment_reference, reason, ref_id, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)", (payment_reference, reason, ref_id, status, at, at)) == 1
+
+    def refund_update(self, payment_reference: str, status: str, at: str, error: str | None = None) -> None:
+        self._exec("UPDATE refunds SET status = ?, updated_at = ?, error = ? WHERE payment_reference = ?",
+                   (status, at, error, payment_reference))
+
+    def refund_get(self, payment_reference: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM refunds WHERE payment_reference = ?", (payment_reference,))
+        return dict(row) if row else None
+
+    def refunds_due(self, limit: int = 100, stale_before: str = "") -> list[dict[str, Any]]:
+        """Due refunds, plus ``refunding`` rows last touched before ``stale_before`` (ISO timestamp)."""
+        marks = ", ".join("?" for _ in REFUND_DUE)
+        return [dict(r) for r in self._all(
+            f"SELECT * FROM refunds WHERE status IN ({marks}) OR (status = 'refunding' AND updated_at < ?) "
+            "ORDER BY created_at, payment_reference LIMIT ?", (*REFUND_DUE, stale_before, int(limit)))]
+
+    def refunds_due_count(self, stale_before: str = "") -> int:
+        marks = ", ".join("?" for _ in REFUND_DUE)
+        row = self._one(f"SELECT COUNT(*) AS n FROM refunds WHERE status IN ({marks}) "
+                        "OR (status = 'refunding' AND updated_at < ?)", (*REFUND_DUE, stale_before))
+        return int(row["n"]) if row else 0
+
+    def refunds_list(self, status: str | None = None) -> list[dict[str, Any]]:
+        where, params = ("WHERE status = ?", (status,)) if status else ("", ())
+        return [dict(r) for r in self._all(f"SELECT * FROM refunds {where} ORDER BY created_at, payment_reference",
+                                           params)]
+
+    def refunds_by_status(self) -> dict[str, int]:
+        return {r["status"]: int(r["n"]) for r in self._all("SELECT status, COUNT(*) AS n FROM refunds GROUP BY status")}
+
     # ----------------------------------------------------------------- quotes
 
     def quote_insert(self, quote_id: str, payer_id: str, body: dict[str, Any], expires_at: str, expires_ts: float,
-                     created_at: str) -> None:
+                     created_at: str, token_hash: str | None = None) -> None:
         self._exec(
-            "INSERT INTO quotes (quote_id, payer_id, body_json, expires_at, expires_ts, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (quote_id, payer_id, _dumps(body), expires_at, expires_ts, created_at),
+            "INSERT INTO quotes (quote_id, payer_id, token_hash, body_json, expires_at, expires_ts, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (quote_id, payer_id, token_hash, _dumps(body), expires_at, expires_ts, created_at),
         )
 
     def quote_get(self, quote_id: str) -> dict[str, Any] | None:
@@ -409,6 +478,23 @@ class VendorStore:
         row = self._one("SELECT COUNT(*) AS n FROM reservations WHERE payer_id = ? AND status = 'held' AND expires_ts > ?",
                         (payer_id, now_ts))
         return int(row["n"]) if row else 0
+
+    def held_units_by(self, payer_id: str, now_ts: float) -> int:
+        """Units held by one payer's held, unexpired reservations (R1-16 cap)."""
+        row = self._one(
+            "SELECT COALESCE(SUM(rl.quantity), 0) AS n FROM reservation_lines rl "
+            "JOIN reservations r ON r.reservation_id = rl.reservation_id "
+            "WHERE r.payer_id = ? AND r.status = 'held' AND r.expires_ts > ?", (payer_id, now_ts))
+        return int(row["n"]) if row else 0
+
+    def held_reservations_for_sku(self, sku: str, now_ts: float) -> list[dict[str, Any]]:
+        """Held, unexpired reservations holding ``sku``, newest first, with the held quantity."""
+        rows = self._all(
+            "SELECT r.reservation_id AS reservation_id, rl.quantity AS quantity FROM reservation_lines rl "
+            "JOIN reservations r ON r.reservation_id = rl.reservation_id "
+            "WHERE rl.sku = ? AND r.status = 'held' AND r.expires_ts > ? ORDER BY r.created_at DESC, r.rowid DESC",
+            (sku, now_ts))
+        return [{"reservation_id": r["reservation_id"], "quantity": int(r["quantity"])} for r in rows]
 
     def reservations_active_count(self, now_ts: float) -> int:
         row = self._one("SELECT COUNT(*) AS n FROM reservations WHERE status = 'held' AND expires_ts > ?", (now_ts,))

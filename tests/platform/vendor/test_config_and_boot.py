@@ -61,11 +61,73 @@ async def test_psp_gateway_is_imported_lazily_when_a_psp_url_is_configured(clock
     from ashre.protocol.models import PaymentTerms
     from ashre.vendor.service import LazyPspGateway
 
-    cfg = make_config(payment=PaymentTerms(account_id=ACCOUNT, psp_url="http://psp.test"))
+    cfg = make_config(payment=PaymentTerms(account_id=ACCOUNT, psp_url="http://psp.test"),
+                      psp_secret_key="sk_test_vendor_secret")
     app = create_vendor_app(cfg, clock=clock)
     gateway = app.state.service.gateway
     assert isinstance(gateway, LazyPspGateway) and gateway._inner is None  # nothing imported yet
+    assert "sk_test_vendor_secret" not in repr(gateway)
     app.state.service.close()
+
+
+def test_a_configured_psp_without_the_account_secret_is_a_startup_error(clock):  # R1-01, §4.13.11
+    from ashre.protocol.models import PaymentTerms
+    from ashre.vendor.service import PspSecretMissing
+
+    cfg = make_config(payment=PaymentTerms(account_id=ACCOUNT, psp_url="http://psp.test"))
+    with pytest.raises(PspSecretMissing, match="PSP_SECRET_KEY"):
+        create_vendor_app(cfg, clock=clock)
+
+
+async def test_the_psp_secret_is_never_served_or_shown(clock):
+    from ashre.protocol.models import PaymentTerms
+
+    secret = "sk_test_never_leak_me"
+    cfg = make_config(payment=PaymentTerms(account_id=ACCOUNT, psp_url="http://psp.test"), psp_secret_key=secret)
+    app = create_vendor_app(cfg, clock=clock)
+    service = app.state.service
+    surfaces = [repr(cfg), cfg.model_dump_json(), service.manifest().model_dump_json(),
+                service.catalog_info().model_dump_json(), str(service.stats()), repr(service.gateway)]
+    assert not any(secret in text for text in surfaces)
+    service.close()
+
+
+def test_the_derivable_dev_key_is_refused_outside_dev_mode(clock):  # R1-13, §4.13.15
+    from ashre.vendor.config import DevKeyRefused
+
+    with pytest.raises(DevKeyRefused, match="development key"):
+        build(make_config(dev_mode=False), clock)
+    seed = test_keypair("another-seed").seed_b64  # a real (non-derivable) seed is fine
+    app = build(make_config(dev_mode=False, signing_seed_b64=seed), clock)
+    assert app.state.service.keypair.seed_b64 == seed and app.openapi_url is None  # no /docs outside dev
+    app.state.service.close()
+    app = build(make_config(dev_mode=False), clock, keypair=test_keypair("test-outdoor"))  # injected key: allowed
+    app.state.service.close()
+    dev = build(make_config(dev_mode=True), clock)  # explicit dev mode
+    assert dev.openapi_url is not None
+    dev.state.service.close()
+
+
+def test_env_factory_refuses_dev_keys_unless_ashre_dev_mode(monkeypatch, tmp_path):
+    from ashre.vendor.app import create_app_from_env
+    from ashre.vendor.config import DevKeyRefused
+
+    for name, value in {"VENDOR": "kestrel-outdoor", "ASHRE_ADMIN_KEY": "env-admin-key",
+                        "DB_PATH": str(tmp_path / "k.db")}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ASHRE_DEV_MODE", raising=False)
+    monkeypatch.delenv("SIGNING_SEED", raising=False)
+    monkeypatch.delenv("PSP_URL", raising=False)
+    with pytest.raises(DevKeyRefused):
+        create_app_from_env()
+
+
+def test_access_needs_an_instant_payment_method():  # R1-09, §4.13.14
+    from ashre.protocol.models import PaymentTerms
+
+    with pytest.raises(ValueError, match="instant"):
+        make_config(payment=PaymentTerms(account_id=ACCOUNT, methods=["bank_transfer"]))
+    assert make_config().access_methods == ["card", "upi"]
 
 
 def test_seed_rejects_duplicate_skus_and_foreign_currencies(clock):
@@ -129,11 +191,13 @@ def test_create_app_from_env_builds_a_seeded_vendor(monkeypatch, tmp_path):
     monkeypatch.setattr("ashre.seed.load_catalog", lambda vendor_id: catalog)
     for name, value in {"VENDOR": "demo-shop", "ASHRE_ADMIN_KEY": "env-admin-key", "PORT": "8299",
                         "DB_PATH": str(tmp_path / "var" / "demo.db"), "PSP_URL": "http://localhost:8101",
-                        "ALLOW_PRIVATE_CALLBACKS": "1"}.items():
+                        "PSP_SECRET_KEY": "sk_env_secret",
+                        "ALLOW_PRIVATE_CALLBACKS": "1", "ASHRE_DEV_MODE": "1"}.items():
         monkeypatch.setenv(name, value)
     app = create_app_from_env()
     cfg = app.state.config
     assert cfg.mcp_endpoint == "http://localhost:8299/mcp" and cfg.allow_private_callbacks is True
+    assert cfg.dev_mode is True and cfg.psp_secret() == "sk_env_secret"
     assert cfg.payment.psp_url == "http://localhost:8101" and app.state.service.catalog.product_count() == 1
     assert (tmp_path / "var" / "demo.db").exists()
     app.state.service.close()
@@ -150,7 +214,8 @@ def _seed_or_skip(vendor_id: str):
 
 async def test_kestrel_boots_from_seed_with_at_least_100_skus(clock):
     _seed_or_skip("kestrel-outdoor")
-    cfg = VendorConfig.from_seed("kestrel-outdoor", "http://kestrel.test", admin_key="kestrel-admin-key")
+    cfg = VendorConfig.from_seed("kestrel-outdoor", "http://kestrel.test", admin_key="kestrel-admin-key",
+                                 dev_mode=True)
     app = build(cfg, clock)
     service = app.state.service
     stats = service.catalog.stats()
@@ -161,7 +226,8 @@ async def test_kestrel_boots_from_seed_with_at_least_100_skus(clock):
 
 async def test_voltline_boots_from_seed(clock):
     _seed_or_skip("voltline-components")
-    cfg = VendorConfig.from_seed("voltline-components", "http://voltline.test", admin_key="voltline-admin-key")
+    cfg = VendorConfig.from_seed("voltline-components", "http://voltline.test", admin_key="voltline-admin-key",
+                                 dev_mode=True)
     app = build(cfg, clock)
     assert app.state.service.catalog.product_count() >= 550
     app.state.service.close()

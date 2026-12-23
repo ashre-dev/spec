@@ -61,16 +61,18 @@ async def test_non_2xx_callback_response_is_recorded_as_not_delivered(h):
     h.transport.mount(BUYER, receiver_app([], status_code=500))
     order = await h.buy({"STOVE-01": 1}, callback_url=f"{BUYER}/callbacks")
     resp = await h.admin("POST", f"/admin/orders/{order['order_id']}/status", json={"status": "packed"})
-    assert resp.json()["callback"] | {"callback": None, "at": None} == {
-        "url": f"{BUYER}/callbacks", "status": "packed", "at": None, "delivered": False, "http_status": 500,
-        "error": "HTTP 500", "callback": None,
+    assert resp.json()["callback"] | {"callback": None, "at": None, "event_id": None} == {
+        "attempted": True, "delivered": False, "http_status": 500, "sequence": 2, "error": "HTTP 500",
+        "event_id": None, "url": f"{BUYER}/callbacks", "status": "packed", "at": None, "callback": None,
     }
 
 
 async def test_order_without_callback_url_changes_status_without_delivery(h):
     order = await h.buy({"STOVE-01": 1})
     resp = await h.admin("POST", f"/admin/orders/{order['order_id']}/status", json={"status": "delivered"})
-    assert resp.json()["order"]["status"] == "delivered" and resp.json()["callback"] is None
+    assert resp.json()["order"]["status"] == "delivered"
+    assert resp.json()["callback"] == {"attempted": False, "delivered": False, "http_status": None, "sequence": None,
+                                       "error": None}
 
 
 async def test_invalid_order_transitions_are_conflicts(h):

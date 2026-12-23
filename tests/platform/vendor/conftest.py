@@ -33,6 +33,17 @@ ORIGIN = "http://vendor.test"
 ACCOUNT = "acct_test_outdoor"
 ADMIN_KEY = "test-admin-key"
 ADMIN = {"X-Admin-Key": ADMIN_KEY}
+PUBLIC_TEST_ADDRESS = "93.184.216.34"
+
+
+def fake_resolver(host: str, port: int) -> list[str]:
+    """DNS stand-in for the callback URL policy: ``*.test`` hosts resolve to a public address, nothing
+    else resolves. Tests never touch real DNS."""
+    if host.endswith(".test"):
+        return [PUBLIC_TEST_ADDRESS]
+    raise OSError(f"{host}: unknown host (tests never resolve real names)")
+
+
 ADDRESS = {"name": "Aino Buyer", "line1": "Mannerheimintie 1", "city": "Helsinki", "postal_code": "00100",
            "country": "FI"}
 
@@ -87,6 +98,7 @@ def make_config(**overrides: Any) -> VendorConfig:
         admin_key=ADMIN_KEY,
         contact_email="ops@test-outdoor.example",
         seed_products=fixture_products(),
+        dev_mode=True,  # fixture vendor: the derivable dev key is fine (PLAN §4.13.15)
     )
     base.update(overrides)
     return VendorConfig(**base)
@@ -103,7 +115,8 @@ class Harness:
         self.http = httpx.AsyncClient(transport=self.transport, timeout=10.0)
         self.key = test_keypair(config.vendor_id)
         self.app = create_vendor_app(config, clock=clock, http_client=self.http,
-                                     gateway=self.ledger.gateway(config.payment.account_id), keypair=self.key)
+                                     gateway=self.ledger.gateway(config.payment.account_id), keypair=self.key,
+                                     url_resolver=fake_resolver)
         self.transport.mount(config.base_url, self.app)
         self.service = self.app.state.service
         self.catalog = self.service.catalog
@@ -199,3 +212,27 @@ async def make_harness(clock: FrozenClock):
     yield factory
     for harness in created:
         await harness.close()
+
+
+def seed_harness(vendor_id: str, clock: FrozenClock, **overrides: Any) -> Harness:
+    """A harness over a real seed catalog (``voltline-components``, ``kestrel-outdoor``)."""
+    config = VendorConfig.from_seed(vendor_id, f"http://{vendor_id}.test", admin_key=ADMIN_KEY)
+    if overrides:
+        config = config.model_copy(update=overrides)
+    return Harness(config, clock)
+
+
+@pytest.fixture
+async def voltline(clock: FrozenClock):
+    """Voltline Components booted from its generator (~606 SKUs)."""
+    harness = seed_harness("voltline-components", clock)
+    yield harness
+    await harness.close()
+
+
+@pytest.fixture
+async def kestrel(clock: FrozenClock):
+    """Kestrel Outdoor booted from its JSON seed (~121 SKUs)."""
+    harness = seed_harness("kestrel-outdoor", clock)
+    yield harness
+    await harness.close()

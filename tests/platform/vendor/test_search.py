@@ -93,10 +93,15 @@ async def test_search_prefix_query_finds_longer_terms(h):
     assert found == ["SOCK-WOOL-01"]
 
 
-async def test_search_with_no_usable_terms_lists_everything_in_sku_order(h):
+async def test_search_without_a_query_lists_everything_in_sku_order(h):
     everything = skus(search(h, page_size=50))
-    assert skus(search(h, query="the and for", page_size=50)) == everything
-    assert everything == sorted(everything)
+    assert everything == sorted(everything) and len(everything) == 14
+    assert skus(search(h, query="   ", page_size=50)) == everything  # blank is "no query"
+
+
+async def test_stop_word_only_query_returns_no_results(h):  # R1-27
+    result = search(h, query="the and for", page_size=50)
+    assert result.total == 0 and result.results == []
 
 
 async def test_search_unknown_term_returns_nothing(h):
