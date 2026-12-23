@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import inspect
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -125,13 +124,15 @@ def as_access(caller: Caller) -> AccessContext:
     return AccessContext(payer_id=caller, expires_at="", payment_reference="", token_hash=f"payer:{caller}")
 
 
-def _psp_gateway(base_url: str, account_id: str, http: httpx.AsyncClient, secret: str | None) -> Any:
-    """``PspGateway`` with the account secret when the installed client takes it (PLAN §4.13.11)."""
+def _psp_gateway(base_url: str, account_id: str, http: httpx.AsyncClient, secret: str) -> Any:
+    """``PspGateway`` authenticated with the account's secret (PLAN §4.13.11)."""
     from ..payments.psp import PspGateway  # type: ignore[import-not-found]
 
-    if len(inspect.signature(PspGateway).parameters) >= 4:
-        return PspGateway(base_url, account_id, http, secret)
-    return PspGateway(base_url, account_id, http)
+    return PspGateway(base_url, account_id, http, secret)
+
+
+class PspSecretMissing(ValueError):
+    """A PSP is configured but the vendor has no secret for its PSP account (configuration error)."""
 
 
 class _UnavailableGateway:
@@ -154,7 +155,9 @@ class LazyPspGateway:
     """Imports ``ashre.payments.psp.PspGateway`` on first use (built in parallel by M3)."""
 
     def __init__(self, base_url: str, account_id: str, http_client: httpx.AsyncClient | None,
-                 secret_key: str | None = None) -> None:
+                 secret_key: str) -> None:
+        if not secret_key:
+            raise ValueError("LazyPspGateway needs the PSP account secret")
         self.base_url = base_url
         self.account_id = account_id
         self.http_client = http_client
@@ -182,9 +185,18 @@ class LazyPspGateway:
 
 
 def default_gateway(config: VendorConfig, http_client: httpx.AsyncClient | None) -> PaymentGateway:
-    """The gateway used when none is injected: the PSP from ``config.payment.psp_url``, if any."""
+    """The gateway used when none is injected: the PSP from ``config.payment.psp_url``, if any.
+
+    Raises ``PspSecretMissing`` at startup when a PSP is configured without the account's secret
+    (``psp_secret_key`` / ``PSP_SECRET_KEY``): retrieving and refunding payments needs it (§4.13.11).
+    """
     if config.payment.psp_url:
-        return LazyPspGateway(config.payment.psp_url, config.payment.account_id, http_client, config.psp_secret())
+        secret = config.psp_secret()
+        if not secret:
+            raise PspSecretMissing(
+                f"{config.vendor_id}: payment.psp_url is set but psp_secret_key (PSP_SECRET_KEY) is not; the PSP "
+                f"issues it when account {config.payment.account_id} is created")
+        return LazyPspGateway(config.payment.psp_url, config.payment.account_id, http_client, secret)
     return _UnavailableGateway(config.payment.account_id, "no payment.psp_url configured")
 
 
@@ -721,7 +733,7 @@ class VendorService:
                     used = self.store.redeemed_get(ref) or {}
                     return AshreError(ErrorCode.PAYMENT_REUSED, f"payment {ref} was already used",
                                       {"payment_reference": ref, "used_for": used.get("purpose")})
-                self.store.refund_insert(ref, reason, ref_id, "on_settle" if processing else "pending", at)
+                self.store.refund_insert(ref, reason, ref_id, "on_settle" if processing else "refunding", at)
         details = {**exc.details, "payment_reference": ref}
         if processing:
             details.update(refunded=False, refund_pending=True, refund_on_settle=True)
@@ -747,7 +759,7 @@ class VendorService:
         """Act on due refunds: refund settled payments, keep waiting on processing ones, and close those
         whose payment failed (no money moved). Used lazily and by ``POST /admin/maintenance/refunds``."""
         out: dict[str, list[str]] = {"refunded": [], "waiting": [], "void": [], "failed": []}
-        for row in self.store.refunds_due(limit):
+        for row in self.store.refunds_due(limit, self._stale_refund_cutoff()):
             ref = row["payment_reference"]
             now = utc_iso(self.clock.now())
             try:
@@ -769,10 +781,14 @@ class VendorService:
             else:  # failed / never confirmed: nothing was paid, nothing to give back
                 self.store.refund_update(ref, "void", now, f"payment {intent.status.value}")
                 out["void"].append(ref)
-        return {**out, "due": self.store.refunds_due_count()}
+        return {**out, "due": self.store.refunds_due_count(self._stale_refund_cutoff())}
+
+    def _stale_refund_cutoff(self) -> str:
+        """In-flight (``refunding``) rows untouched for 5 minutes are retried by the sweep."""
+        return utc_iso(self.clock.now() - timedelta(minutes=5))
 
     async def _sweep_refunds_if_due(self) -> None:
-        if self.store.refunds_due_count():
+        if self.store.refunds_due_count(self._stale_refund_cutoff()):
             try:
                 await self.process_refunds(limit=20)
             except Exception:  # never let bookkeeping break a buyer call
@@ -885,13 +901,13 @@ class VendorService:
                 self._append_status(body, status, at, note)
                 if status == OrderStatus.CANCELLED:
                     self._restore_stock(body["lines"])
-                    refund_status = "on_settle" if current == OrderStatus.PENDING_PAYMENT else "pending"
+                    refund_status = "on_settle" if current == OrderStatus.PENDING_PAYMENT else "refunding"
                     self.store.refund_insert(row["payment_reference"], "order_cancelled", order_id, refund_status, at)
                 self.store.order_update(body)
             if status == OrderStatus.CANCELLED:
                 self.catalog.refresh(ln["sku"] for ln in body["lines"])
         refund = None
-        if refund_status == "pending":
+        if refund_status == "refunding":
             refund = {"payment_reference": row["payment_reference"], **await self._execute_refund(row["payment_reference"])}
         elif refund_status == "on_settle":
             refund = {"payment_reference": row["payment_reference"], **await self.process_refunds_for(row["payment_reference"])}

@@ -145,7 +145,8 @@ _MIGRATIONS = (
 
 REFUND_DUE = ("pending", "on_settle")
 """Refund rows the vendor still has to act on: ``pending`` (refund now / retry), ``on_settle`` (wait for
-the processing payment to settle, then refund)."""
+the processing payment to settle, then refund). ``refunding`` rows are in flight and become due only
+when stale (a crash between claim and refund); ``refunded`` and ``void`` are final."""
 
 _PRODUCT_COLUMNS = (
     "sku", "name", "description", "category", "tags_json", "brand", "price", "currency", "stock",
@@ -383,15 +384,17 @@ class VendorStore:
         row = self._one("SELECT * FROM refunds WHERE payment_reference = ?", (payment_reference,))
         return dict(row) if row else None
 
-    def refunds_due(self, limit: int = 100) -> list[dict[str, Any]]:
+    def refunds_due(self, limit: int = 100, stale_before: str = "") -> list[dict[str, Any]]:
+        """Due refunds, plus ``refunding`` rows last touched before ``stale_before`` (ISO timestamp)."""
         marks = ", ".join("?" for _ in REFUND_DUE)
         return [dict(r) for r in self._all(
-            f"SELECT * FROM refunds WHERE status IN ({marks}) ORDER BY created_at, payment_reference LIMIT ?",
-            (*REFUND_DUE, int(limit)))]
+            f"SELECT * FROM refunds WHERE status IN ({marks}) OR (status = 'refunding' AND updated_at < ?) "
+            "ORDER BY created_at, payment_reference LIMIT ?", (*REFUND_DUE, stale_before, int(limit)))]
 
-    def refunds_due_count(self) -> int:
+    def refunds_due_count(self, stale_before: str = "") -> int:
         marks = ", ".join("?" for _ in REFUND_DUE)
-        row = self._one(f"SELECT COUNT(*) AS n FROM refunds WHERE status IN ({marks})", REFUND_DUE)
+        row = self._one(f"SELECT COUNT(*) AS n FROM refunds WHERE status IN ({marks}) "
+                        "OR (status = 'refunding' AND updated_at < ?)", (*REFUND_DUE, stale_before))
         return int(row["n"]) if row else 0
 
     def refunds_list(self, status: str | None = None) -> list[dict[str, Any]]:
