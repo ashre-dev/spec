@@ -44,6 +44,7 @@ import httpx
 
 DEFAULT_PORTS: dict[str, int] = {
     "console": 8000, "registry": 8100, "psp": 8101, "kestrel-outdoor": 8201, "voltline-components": 8202,
+    "operator": 8300, "demo-shop": 8400,
 }
 VENDORS: tuple[str, ...] = ("kestrel-outdoor", "voltline-components")
 REGISTRY_ID = "ashre-registry-dev"
@@ -160,6 +161,16 @@ def build_plan(var_dir: Path | str = "var", *, host: str = "127.0.0.1", ports: d
             env["PSP_SECRET_KEY"] = sec.psp_secrets[vendor]
         services.append(ServiceSpec(vendor, ports[vendor], "ashre.devstack:vendor_app_from_env", env, "/healthz", host))
     merchants = {v: {"origin": url[v], "admin_key": sec.vendor_admin_key} for v in vendors}
+    # v0.3 draft, listing level 1: the hosted operator (every hosted shop on its own *.shops.localhost origin) and
+    # Kuura Knitwear, a demo webshop to onboard with `ashre onboard http://127.0.0.1:8400`.
+    services.append(ServiceSpec("operator", ports["operator"], "ashre.devstack:operator_app_from_env", {
+        "ASHRE_REGISTRY_URL": url["registry"], "ASHRE_OPERATOR_DIR": str(var / "operator"),
+        "ASHRE_OPERATOR_ORIGIN": f"http://{{vendor_id}}.shops.localhost:{ports['operator']}",
+        "ASHRE_ALLOW_PRIVATE_URLS": "1",
+    }, "/healthz", host))
+    services.append(ServiceSpec("demo-shop", ports["demo-shop"], "ashre.onboard.demo_shop:create_app_from_env", {
+        "DEMO_SHOP_URL": url["demo-shop"], "DEMO_SHOP_PLATFORM": "shopify",
+    }, "/", host))
     services.append(ServiceSpec("console", ports["console"], "ashre.console.app:create_app_from_env", {
         "ASHRE_REGISTRY_URL": url["registry"], "ASHRE_PSP_URL": url["psp"], "ASHRE_CONSOLE_URL": url["console"],
         "ASHRE_CONSOLE_DB": str(var / "console.db"), "ASHRE_MIRROR_DB": str(var / "console-mirror.db"),
@@ -187,6 +198,29 @@ def psp_app_from_env() -> Any:
     db = os.environ.get("ASHRE_PSP_DB", "var/psp.db")
     Path(db).parent.mkdir(parents=True, exist_ok=True)
     return create_psp_app(db, admin_key=os.environ["ASHRE_PSP_ADMIN_KEY"])
+
+
+def operator_app_from_env() -> Any:
+    """Hosted operator (v0.3 draft, listing level 1): ``ASHRE_REGISTRY_URL``, ``ASHRE_OPERATOR_DIR``,
+    ``ASHRE_OPERATOR_ORIGIN`` (with ``{vendor_id}``), ``ASHRE_ALLOW_PRIVATE_URLS``, ``ASHRE_OPERATOR_KEY`` (optional).
+    Hosted shops saved in ``<dir>/tenants.json`` are restored on start."""
+    import httpx
+
+    from .onboard.app import HostRouter, create_operator_app
+    from .onboard.operator import Operator
+    from .registry.verify import url_policy
+
+    var = Path(os.environ.get("ASHRE_OPERATOR_DIR", "var/operator"))
+    var.mkdir(parents=True, exist_ok=True)
+    router = HostRouter(None)
+    operator = Operator(
+        http=httpx.AsyncClient(timeout=30.0), registry_url=os.environ["ASHRE_REGISTRY_URL"], mount=router.mount,
+        origin_template=os.environ.get("ASHRE_OPERATOR_ORIGIN", "http://{vendor_id}.shops.localhost:8300"),
+        db_dir=str(var), url_check=url_policy(allow_private=_flag("ASHRE_ALLOW_PRIVATE_URLS")),
+        state_path=str(var / "tenants.json"))
+    router.default = create_operator_app(operator, admin_key=os.environ.get("ASHRE_OPERATOR_KEY") or None)
+    operator.restore()
+    return router
 
 
 def registry_app_from_env() -> Any:
@@ -352,7 +386,7 @@ class DevStack:
         for proc in self.procs.values():
             try:
                 proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):  # a second Ctrl-C: stop waiting, force it
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -386,10 +420,11 @@ def up(var_dir: Path | str = "var", *, do_reset: bool = False, host: str = "127.
         stack.plan = plan
         out("Starting the vendor agents and the console…")
         vendor_specs = [s for s in plan.services if s.factory.endswith("vendor_app_from_env")]
-        for spec in vendor_specs:
+        extra_specs = [s for s in plan.services if s.name in ("operator", "demo-shop")]
+        for spec in vendor_specs + extra_specs:
             stack.start(spec)
         stack.start(plan.service("console"))
-        stack.wait_healthy(vendor_specs + [plan.service("console")])
+        stack.wait_healthy(vendor_specs + extra_specs + [plan.service("console")])
         out("Registering and verifying the vendors with the registry…")
         records = stack.register_vendors()
     except BaseException:
@@ -399,12 +434,16 @@ def up(var_dir: Path | str = "var", *, do_reset: bool = False, host: str = "127.
     out("")
     out("ASHRE dev stack is up:")
     for spec in plan.services:
-        label = {"console": "console (open this)", "psp": "psp simulator"}.get(spec.name, spec.name)
+        label = {"console": "console (open this)", "psp": "psp simulator", "operator": "operator (hosting)",
+                 "demo-shop": "demo webshop"}.get(spec.name, spec.name)
         out(f"  {label:<{width + 14}} {spec.url}")
     out("")
     for record in records:
         catalog = record.get("catalog") or {}
         out(f"  ✓ {record['manifest']['name']} verified · catalog v{catalog.get('version')} · {catalog.get('product_count')} products")
+    shop = next((sp.url for sp in plan.services if sp.name == "demo-shop"), None)
+    if shop:
+        out(f"\n  Onboard the demo webshop in seconds:  uv run ashre onboard {shop} --ships-to FI,SE")
     out(f"\n  Data and logs: {plan.var_dir}   ·   Ctrl-C stops everything")
     if not block:
         return stack

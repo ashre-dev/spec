@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..protocol.errors import AshreError, ErrorCode
+from ..registry.verify import VerificationFailed
 from .importers import ImportFailed
 from .operator import Operator, OnboardingError
 
@@ -66,6 +67,10 @@ def create_operator_app(operator: Operator, *, admin_key: str | None = None) -> 
     async def _onboarding(_req: Any, exc: OnboardingError) -> JSONResponse:
         status = 404 if str(exc).startswith("no hosted shop") else 409 if "already hosted" in str(exc) else 400
         return _error(status, "onboarding_failed", str(exc))
+
+    @app.exception_handler(VerificationFailed)
+    async def _unsafe(_req: Any, exc: VerificationFailed) -> JSONResponse:
+        return _error(422, exc.reason, str(exc))
 
     @app.exception_handler(AshreError)
     async def _ashre(_req: Any, exc: AshreError) -> JSONResponse:

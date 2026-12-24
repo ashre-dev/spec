@@ -181,6 +181,21 @@ def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopi
             start = (page - 1) * per_page
             return _woo_items(state)[start:start + per_page]
 
+    # Dev/demo only: what the merchant does in their shop admin.
+    @app.post("/admin/declare/{vendor_id}")
+    async def admin_declare(vendor_id: str) -> dict[str, Any]:
+        state.declare(vendor_id)  # pastes <meta name="ashre-vendor" content="..."> into the theme
+        return {"declared": sorted(state.declared)}
+
+    @app.post("/admin/price/{handle}")
+    async def admin_price(handle: str, price: str = Query(..., pattern=r"^\d{1,6}\.\d{2}$")) -> dict[str, Any]:
+        p = next((p for p in state.products if p["handle"] == handle), None)
+        if p is None:
+            raise HTTPException(404, "no such product")
+        for v in p["variants"]:
+            v["price"] = price
+        return {"handle": handle, "price": price}
+
     @app.get("/feeds/google.xml")
     async def feed_xml() -> Response:
         items = "".join(

@@ -147,6 +147,9 @@ async def run_shop(text: str, *, registry_url: str, psp_url: str, ships_to: str 
                 break
             offers = snap["offers"]
             print_offers(offers, out)
+            for link in snap.get("shop_links") or []:
+                out(f"  · also on {link['vendor_name']}'s own webshop: {link['name']} — {link['price']} {link['currency']} "
+                    f"(indicative) → {link['url']}")
             if yes:
                 choice = offers[0]
                 out(f"\n--yes: approving offer 1 ({choice['vendor_name']}, {choice['total']} {choice['currency']})\n")
@@ -239,6 +242,67 @@ def _country(value: str) -> str:
     return code
 
 
+def _countries(value: str) -> list[str]:
+    codes = [_country(v) for v in value.split(",") if v.strip()]
+    if not codes:
+        raise argparse.ArgumentTypeError("give at least one ISO country code, e.g. FI,SE")
+    return codes
+
+
+async def run_onboard(shop_url: str, *, operator: str, ships_to: list[str], feed_url: str | None = None,
+                      currency: str | None = None, vendor_id: str | None = None, wait: float = 0.0,
+                      out: Callable[[str], None] = print, http: httpx.AsyncClient | None = None) -> dict[str, Any]:
+    """Onboard a webshop through the hosted operator (v0.3 draft, listing level 1) and report the outcome."""
+    own = http is None
+    client = http or httpx.AsyncClient(timeout=60.0)
+    try:
+        out(f"Onboarding {shop_url} through the ASHRE operator at {operator} …")
+        body: dict[str, Any] = {"shop_url": shop_url, "ships_to": ships_to}
+        for key, val in (("feed_url", feed_url), ("currency", currency), ("vendor_id", vendor_id)):
+            if val:
+                body[key] = val
+        resp = await client.post(f"{operator}/v1/shops", json=body)
+        if resp.status_code == 409:  # already hosted: re-check its proof instead
+            shops = (await client.get(f"{operator}/v1/shops")).json()["shops"]
+            origin = re.sub(r"^(https?://[^/]+).*$", r"\1", shop_url)
+            existing = next((x for x in shops if x["homepage"].rstrip("/") == origin.rstrip("/")), None)
+            if existing is None:
+                raise RuntimeError(resp.json()["error"]["message"])
+            out(f"  Already hosted as {existing['vendor_id']}; re-checking the ownership proof.")
+            result = {**existing, **(await client.post(f"{operator}/v1/shops/{existing['vendor_id']}/verify")).json()}
+        elif resp.status_code >= 400:
+            raise RuntimeError(resp.json().get("error", {}).get("message", resp.text))
+        else:
+            result = resp.json()
+            pv = result["preview"]
+            out(f"  Read the {pv['platform']} catalog of {pv['name']}: {pv['product_count']} products in "
+                f"{len(pv['categories'])} categories" + (f" ({pv['skipped_count']} skipped)" if pv["skipped_count"] else ""))
+            for item in pv["skipped"][:5]:
+                out(f"    skipped {item['id']}: {item['reason']}")
+            out(f"  Hosted catalog endpoint: {result['mcp_endpoint']}")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait
+        while result["status"] == "awaiting_proof" and loop.time() < deadline:
+            await asyncio.sleep(2.0)
+            result = {**result, **(await client.post(f"{operator}/v1/shops/{result['vendor_id']}/verify")).json()}
+        if result["status"] == "live":
+            took = result.get("timings", {}).get("total_s")
+            out(f"  ✓ Live{f' in {took} s' if took is not None else ''}: shopping agents can find "
+                f"{result.get('preview', {}).get('name') or result.get('name') or result['vendor_id']} through the registry now.")
+        elif result["status"] == "awaiting_proof":
+            proof = result["proof"]
+            out("  … Waiting for proof that the shop is yours. Add one of these to the shop, then run this again "
+                "(or pass --wait 60):")
+            out(f"      {proof['meta_tag']}      (in the homepage <head>)")
+            out(f"      DNS TXT {proof['dns_name']}  →  {proof['dns_value']}")
+        else:
+            out(f"  ✗ {result['status']}: {result.get('verification_error')}")
+        return result
+    finally:
+        if own:
+            await client.aclose()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ashre", description="ASHRE — Agent Shopping Registry (v0.2 platform)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -259,6 +323,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_reset = sub.add_parser("reset", help="wipe ./var (databases, logs and dev keys)")
     p_reset.add_argument("--var", default="var")
+
+    p_onb = sub.add_parser("onboard", help="list a webshop in seconds through the hosted operator (v0.3 draft)")
+    p_onb.add_argument("shop_url", help="the webshop's address, e.g. http://127.0.0.1:8400")
+    p_onb.add_argument("--ships-to", type=_countries, default=["FI"], help="delivery countries, e.g. FI,SE,EE")
+    p_onb.add_argument("--feed", help="product feed URL (Google Merchant Center format) if the shop has no public catalog")
+    p_onb.add_argument("--currency", help="the shop's currency, when it cannot be detected")
+    p_onb.add_argument("--vendor-id", help="the listing id (default: from the shop name)")
+    p_onb.add_argument("--wait", type=float, default=0.0, help="seconds to keep re-checking the ownership proof")
+    p_onb.add_argument("--operator", default="http://127.0.0.1:8300")
 
     p_conf = sub.add_parser("conformance", help="run the vendor MCP conformance kit")
     p_conf.add_argument("mcp_url")
@@ -283,6 +356,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "conformance":
         return run_conformance(args.mcp_url, extra=args.kit_args)
+    if args.command == "onboard":
+        try:
+            result = asyncio.run(run_onboard(args.shop_url, operator=args.operator, ships_to=args.ships_to,
+                                             feed_url=args.feed, currency=args.currency, vendor_id=args.vendor_id,
+                                             wait=args.wait))
+        except httpx.HTTPError as exc:
+            print(f"Could not reach the operator ({exc}). Is `ashre up` running?", file=sys.stderr)
+            return 1
+        except RuntimeError as exc:
+            print(f"Onboarding failed: {exc}", file=sys.stderr)
+            return 1
+        return 0 if result["status"] in ("live", "awaiting_proof") else 1
     if args.command == "shop":
         try:
             snap = asyncio.run(run_shop(args.request, registry_url=args.registry, psp_url=args.psp,

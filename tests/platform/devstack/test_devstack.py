@@ -23,9 +23,11 @@ def plan(tmp_path):
 
 def test_plan_has_every_service_on_its_port_in_start_order(plan):
     p, _ = plan
-    assert [s.name for s in p.services] == ["psp", "registry", "kestrel-outdoor", "voltline-components", "console"]
+    assert [s.name for s in p.services] == ["psp", "registry", "kestrel-outdoor", "voltline-components", "operator",
+                                            "demo-shop", "console"]
     assert {s.name: s.port for s in p.services} == {"psp": 8101, "registry": 8100, "kestrel-outdoor": 8201,
-                                                   "voltline-components": 8202, "console": 8000}
+                                                   "voltline-components": 8202, "operator": 8300, "demo-shop": 8400,
+                                                   "console": 8000}
     assert p.urls["console"] == "http://127.0.0.1:8000"
     assert p.service("console").health_url == "http://127.0.0.1:8000/api/healthz"
     assert p.service("registry").health_url == "http://127.0.0.1:8100/healthz"
@@ -37,6 +39,7 @@ def test_commands_are_uvicorn_factories_on_real_sockets(plan):
     assert factories == {
         "psp": "ashre.devstack:psp_app_from_env", "registry": "ashre.devstack:registry_app_from_env",
         "kestrel-outdoor": "ashre.devstack:vendor_app_from_env", "voltline-components": "ashre.devstack:vendor_app_from_env",
+        "operator": "ashre.devstack:operator_app_from_env", "demo-shop": "ashre.onboard.demo_shop:create_app_from_env",
         "console": "ashre.console.app:create_app_from_env",
     }
     cmd = p.service("kestrel-outdoor").command("python3")
@@ -161,3 +164,12 @@ def test_live_dev_stack_starts_registers_verifies_and_stops(tmp_path):
     finally:
         stack.stop()
     assert not stack.running()
+
+
+def test_operator_hosts_each_shop_on_its_own_localhost_origin(plan, tmp_path):
+    p, _ = plan
+    env = p.service("operator").env
+    assert env["ASHRE_OPERATOR_ORIGIN"] == "http://{vendor_id}.shops.localhost:8300"
+    assert env["ASHRE_REGISTRY_URL"] == "http://127.0.0.1:8100" and env["ASHRE_ALLOW_PRIVATE_URLS"] == "1"
+    assert env["ASHRE_OPERATOR_DIR"] == str((tmp_path / "operator").resolve())
+    assert p.service("demo-shop").env == {"DEMO_SHOP_URL": "http://127.0.0.1:8400", "DEMO_SHOP_PLATFORM": "shopify"}

@@ -20,9 +20,12 @@ wants to self-host (listing level 3).
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import secrets
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
@@ -110,7 +113,8 @@ class Operator:
 
     def __init__(self, *, http: httpx.AsyncClient, registry_url: str, mount: Mount,
                  origin_template: str = "http://{vendor_id}.shops.test", clock: Clock | None = None,
-                 db_dir: str | None = None, url_check: UrlCheck | None = None, name: str = OPERATOR_NAME) -> None:
+                 db_dir: str | None = None, url_check: UrlCheck | None = None, name: str = OPERATOR_NAME,
+                 state_path: str | None = None) -> None:
         if "{vendor_id}" not in origin_template:
             raise ValueError("origin_template must contain {vendor_id} (one origin per shop, ASHRE-MAN-002)")
         self.http = http
@@ -121,6 +125,8 @@ class Operator:
         self.db_dir = db_dir
         self.url_check = url_check
         self.name = name
+        self.state_path = Path(state_path) if state_path else None
+        """Where hosted shops are saved (with their signing seeds and admin keys: written mode 0600)."""
         self.tenants: dict[str, Tenant] = {}
 
     # ----------------------------------------------------------------- onboarding
@@ -174,6 +180,7 @@ class Operator:
 
         await self._register(tenant)
         await self._verify(tenant)
+        self.save()
         t_done = time.perf_counter()
         timings = {"import_s": round(t_import - t0, 3), "host_s": round(t_host - t_import, 3),
                    "register_verify_s": round(t_done - t_host, 3), "total_s": round(t_done - t0, 3)}
@@ -204,6 +211,7 @@ class Operator:
         """Re-check after the merchant added the ownership proof."""
         tenant = self._get(vendor_id)
         await self._verify(tenant)
+        self.save()
         return tenant.summary()
 
     # ----------------------------------------------------------------- keeping in sync
@@ -236,7 +244,51 @@ class Operator:
             "errors": len(result["errors"]), "skipped": len(imported.skipped),
             "catalog_version": catalog.version(), "seconds": round(time.perf_counter() - t0, 3),
         }
+        self.save()
         return tenant.last_sync
+
+    # ----------------------------------------------------------------- persistence (dev stack restarts)
+
+    def save(self) -> None:
+        """Write every hosted shop to ``state_path`` (no-op without one). Holds secrets: mode 0600."""
+        if self.state_path is None:
+            return
+        rows = []
+        for t in self.tenants.values():
+            cfg = t.config
+            rows.append({"vendor_id": t.vendor_id, "shop_url": t.shop_url, "homepage": t.homepage,
+                         "currency": t.currency, "ships_to": t.ships_to, "feed_url": t.feed_url, "name": cfg.name,
+                         "categories": cfg.categories, "contact_email": cfg.contact_email, "base_url": cfg.base_url,
+                         "db_path": cfg.db_path, "admin_key": cfg.admin_key, "signing_seed_b64": t.keypair.seed_b64,
+                         "status": t.status, "verification_error": t.verification_error,
+                         "created_at": t.created_at, "last_sync": t.last_sync})
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump({"tenants": rows}, fh, indent=2)
+        os.replace(tmp, self.state_path)
+
+    def restore(self) -> int:
+        """Re-create the hosted shops saved in ``state_path`` (their catalogs live in their databases)."""
+        if self.state_path is None or not self.state_path.exists():
+            return 0
+        rows = json.loads(self.state_path.read_text()).get("tenants", [])
+        for row in rows:
+            keypair = KeyPair.from_seed_b64(row["signing_seed_b64"], row["vendor_id"])
+            config = VendorConfig(
+                vendor_id=row["vendor_id"], name=row["name"], categories=row["categories"], ships_to=row["ships_to"],
+                currency=row["currency"], base_url=row["base_url"], admin_key=row["admin_key"], db_path=row["db_path"],
+                signing_seed_b64=row["signing_seed_b64"], profile="catalog", homepage=row["homepage"],
+                operator=self.name, contact_email=row.get("contact_email"))
+            app = create_vendor_app(config, clock=self.clock, http_client=self.http, keypair=keypair)
+            self.mount(config.base_url, app)
+            self.tenants[row["vendor_id"]] = Tenant(
+                row["vendor_id"], row["shop_url"], row["homepage"], row["currency"], row["ships_to"], row.get("feed_url"),
+                config, app, keypair, status=row.get("status", "registered"),
+                verification_error=row.get("verification_error"), created_at=row.get("created_at", ""),
+                last_sync=row.get("last_sync") or {})
+        return len(rows)
 
     @staticmethod
     def _all_products(catalog: Any) -> list[Any]:
