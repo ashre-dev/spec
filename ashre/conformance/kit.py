@@ -49,6 +49,22 @@ TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 SKU_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,47}$")
 B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 TOKEN_RE = re.compile(r"^at_[A-Za-z0-9_-]{43}$")
+_PREFIX_RE = re.compile(r"^[a-z]+_")
+
+
+def token_payload_length(token: str) -> int:
+    """Length of a token's random payload, for "at least 43 URL-safe characters of payload".
+
+    Order tokens have no prefix in the spec, and a random base64url token can itself start with
+    lowercase letters and ``_``. So a leading ``abc_`` counts as a prefix only when a full 43-character
+    payload remains after it; otherwise the whole token is the payload.
+    """
+    m = _PREFIX_RE.match(token)
+    if m and len(token) - m.end() >= 43:
+        return len(token) - m.end()
+    return len(token)
+
+
 MONEY_KEYS = frozenset({"price", "unit_price", "line_total", "line_discount", "subtotal", "discount", "shipping",
                         "total"})
 KNOWN_CODES = frozenset(c.value for c in ErrorCode) | {"payment_required", "unauthorized", "conflict"}
@@ -1632,7 +1648,7 @@ class Kit:
 
         async def tool_019() -> str:
             token = order.get("order_token")
-            expect(isinstance(token, str) and len(re.sub(r"^[a-z]+_", "", token)) >= 43
+            expect(isinstance(token, str) and token_payload_length(token) >= 43
                    and re.fullmatch(r"[A-Za-z0-9_-]+", token), "order_token missing or shorter than 43 url-safe chars")
             return ""
 
@@ -1870,7 +1886,7 @@ class Kit:
             rsv = [o for label, o in self.observed if label == "reserve"]
             expect(all(re.fullmatch(r"rsv_[0-9a-f]{24}", r["reservation_id"]) for r in rsv), "reservation ids")
             expect(TOKEN_RE.fullmatch(self.tokens.get(self.payer, "")), "access token format")
-            expect(len(re.sub(r"^[a-z]+_", "", order["order_token"])) >= 43, "order_token too short")
+            expect(token_payload_length(order["order_token"]) >= 43, "order_token too short")
             return ""
 
         async def sig_006() -> str:
