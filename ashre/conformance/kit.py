@@ -369,6 +369,12 @@ class Kit:
     async def run(self) -> ConformanceReport:
         report = ConformanceReport(self.url, started_at=utc_iso(self.clock.now()))
         await self.phase_discovery()
+        if self.manifest.get("profile") == "catalog":
+            from .catalog_profile import run_catalog_profile  # listing level 1 (v0.3 draft)
+
+            await run_catalog_profile(self)
+            await self.phase_aggregate()
+            return self._finish(report)
         await self.phase_transport()
         await self.phase_access_passive()
         if not self.manifest:
@@ -380,6 +386,9 @@ class Kit:
         else:
             await self.phase_paid()
         await self.phase_aggregate()
+        return self._finish(report)
+
+    def _finish(self, report: ConformanceReport) -> ConformanceReport:
         for rid, result in self.results.items():
             if rid not in self.done:
                 mode = result.mode.split(",")[0].strip()
@@ -614,6 +623,9 @@ class Kit:
 
         async def mcp_011() -> str:
             problems = []
+            if not tools_holder.get("tools"):  # MCP-010 did not run (e.g. replaced by CAT-001 in the catalog profile)
+                reply = await self.mcp.rpc("tools/list", {})
+                tools_holder["tools"] = {t.get("name"): t for t in (reply.result or {}).get("tools") or []}
             for name, tool in (tools_holder.get("tools") or {}).items():
                 spec = TOOLS.get(name)
                 if spec is None:

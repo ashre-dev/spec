@@ -122,6 +122,18 @@
       "default": null,
       "title": "Family"
     },
+    "url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Url"
+    },
     "status": {
       "$ref": "#/$defs/ProductStatus",
       "default": "active"

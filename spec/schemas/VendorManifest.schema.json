@@ -303,11 +303,36 @@
       "title": "Mcp Endpoint",
       "type": "string"
     },
+    "profile": {
+      "default": "checkout",
+      "enum": [
+        "checkout",
+        "catalog"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
     "access": {
-      "$ref": "#/$defs/AccessTerms"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AccessTerms"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "payment": {
-      "$ref": "#/$defs/PaymentTerms"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PaymentTerms"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "public_key": {
       "$ref": "#/$defs/Jwk"
@@ -350,6 +375,19 @@
       "default": null,
       "title": "Homepage"
     },
+    "operator": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Operator"
+    },
     "verified": {
       "default": false,
       "title": "Verified",
@@ -363,8 +401,6 @@
     "ships_to",
     "currency",
     "mcp_endpoint",
-    "access",
-    "payment",
     "public_key"
   ],
   "title": "VendorManifest",

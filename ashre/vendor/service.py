@@ -196,6 +196,8 @@ def default_gateway(config: VendorConfig, http_client: httpx.AsyncClient | None)
     Raises ``PspSecretMissing`` at startup when a PSP is configured without the account's secret
     (``psp_secret_key`` / ``PSP_SECRET_KEY``): retrieving and refunding payments needs it (§4.13.11).
     """
+    if config.payment is None:  # catalog profile: no payments at all
+        return _UnavailableGateway("none", "catalog-profile vendor: shoppers pay on the merchant's webshop")
     if config.payment.psp_url:
         secret = config.psp_secret()
         if not secret:
@@ -237,7 +239,8 @@ class VendorService:
     ) -> None:
         if keypair.owner != config.vendor_id:
             raise ValueError(f"signing key owner {keypair.owner!r} must equal vendor_id {config.vendor_id!r}")
-        if getattr(gateway, "account_id", config.payment.account_id) != config.payment.account_id:
+        if config.payment is not None and \
+                getattr(gateway, "account_id", config.payment.account_id) != config.payment.account_id:
             raise ValueError("payment gateway account_id must equal config.payment.account_id")
         self.config = config
         self.clock = clock
@@ -281,9 +284,10 @@ class VendorService:
         cfg = self.config
         return VendorManifest(
             vendor_id=cfg.vendor_id, name=cfg.name, description=cfg.description, categories=cfg.categories,
-            ships_to=cfg.ships_to, currency=cfg.currency, mcp_endpoint=cfg.mcp_endpoint, access=cfg.access_terms,
-            payment=cfg.payment, public_key=Jwk(**self.public_jwk), policies=cfg.policies,
-            catalog=self.catalog.stats(), contact_email=cfg.contact_email, homepage=cfg.homepage, verified=False,
+            ships_to=cfg.ships_to, currency=cfg.currency, mcp_endpoint=cfg.mcp_endpoint, profile=cfg.profile,
+            access=None if cfg.is_catalog else cfg.access_terms, payment=None if cfg.is_catalog else cfg.payment,
+            public_key=Jwk(**self.public_jwk), policies=cfg.policies, catalog=self.catalog.stats(),
+            contact_email=cfg.contact_email, homepage=cfg.homepage, operator=cfg.operator, verified=False,
         )
 
     def catalog_info(self) -> CatalogInfo:
@@ -292,8 +296,9 @@ class VendorService:
         return CatalogInfo(
             vendor_id=cfg.vendor_id, name=cfg.name, description=cfg.description, currency=cfg.currency,
             ships_to=cfg.ships_to, protocol_version=PROTOCOL_VERSION, catalog=self.catalog.stats(),
-            categories=self.catalog.category_counts(), access=cfg.access_terms, payment=cfg.payment,
-            policies=cfg.policies,
+            categories=self.catalog.category_counts(), profile=cfg.profile,
+            access=None if cfg.is_catalog else cfg.access_terms, payment=None if cfg.is_catalog else cfg.payment,
+            policies=cfg.policies, homepage=cfg.homepage, operator=cfg.operator,
         )
 
     def challenge_response(self, nonce: str, audience: str | None = None) -> dict[str, Any]:
@@ -908,6 +913,8 @@ class VendorService:
     async def maybe_maintenance(self) -> None:
         """Lazy maintenance on buyer traffic: at most once per ``maintenance_interval_seconds``, backing off
         exponentially after failures, small batches, never raising (R2-10)."""
+        if self.config.is_catalog:
+            return  # no payments, so no refunds or unclaimed payments to sweep
         now = self.clock.now()
         interval = self.config.maintenance_interval_seconds * (2 ** min(self._maintenance_failures, 6))
         if self._last_maintenance is not None and (now - self._last_maintenance).total_seconds() < interval:

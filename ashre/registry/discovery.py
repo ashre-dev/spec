@@ -61,6 +61,8 @@ class DiscoverQuery:
     ships_to: str | None = None
     currency: str | None = None
     verified: bool | None = None
+    profile: str | None = None
+    """``checkout`` or ``catalog`` (v0.3 draft); ``None`` matches both."""
     status: VendorStatus | None = None
     limit: int = 20
 
@@ -80,6 +82,8 @@ def discover(records: list[VendorRecord], query: DiscoverQuery) -> tuple[list[Ve
                 continue
         elif rec.status == VendorStatus.SUSPENDED:
             continue  # suspended vendors are only listed when asked for explicitly
+        if query.profile is not None and rec.manifest.profile != query.profile:
+            continue
         if query.verified is not None and rec.verified != query.verified:
             continue
         if wanted_categories and not wanted_categories.intersection(c.lower() for c in m.categories):

@@ -271,14 +271,63 @@
       "title": "Categories",
       "type": "array"
     },
+    "profile": {
+      "default": "checkout",
+      "enum": [
+        "checkout",
+        "catalog"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
     "access": {
-      "$ref": "#/$defs/AccessTerms"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AccessTerms"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "payment": {
-      "$ref": "#/$defs/PaymentTerms"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PaymentTerms"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "policies": {
       "$ref": "#/$defs/Policies"
+    },
+    "homepage": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Homepage"
+    },
+    "operator": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Operator"
     }
   },
   "required": [
@@ -287,8 +336,6 @@
     "currency",
     "ships_to",
     "catalog",
-    "access",
-    "payment",
     "policies"
   ],
   "title": "CatalogInfo",

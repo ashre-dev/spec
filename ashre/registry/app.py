@@ -51,15 +51,16 @@ from ..protocol.canonical import canonical_json
 from ..protocol.clock import Clock, SystemClock, now_iso
 from ..protocol.crypto import public_key_from_jwk
 from ..protocol.errors import AshreError, ErrorCode, SignatureInvalid
-from ..protocol.models import HealthReport, KeySet, VendorManifest, VendorRecord, VendorStatus
+from ..protocol.models import HealthReport, KeySet, Profile, VendorManifest, VendorRecord, VendorStatus
 from .discovery import DiscoverQuery, discover
 from .health import probe_health
 from .store import RegistryStore
 from .verify import (
     DEFAULT_REGISTRY_ID,
     DEMOTING_REASONS,
-    UNREACHABLE_REASONS,
     Resolver,
+    TxtResolver,
+    UNREACHABLE_REASONS,
     VerificationFailed,
     check_key_policy,
     fetch_well_known,
@@ -128,6 +129,7 @@ def create_registry_app(
     allow_private_urls: bool = False,
     allow_dev_keys: bool = False,
     url_resolver: Resolver | None = None,
+    txt_resolver: TxtResolver | None = None,
 ) -> FastAPI:
     """Build the registry.
 
@@ -136,6 +138,8 @@ def create_registry_app(
     * ``allow_private_urls`` lets vendor URLs point at localhost/private addresses (dev stacks only).
     * ``allow_dev_keys`` accepts the derivable ``KeyPair.deterministic(vendor_id)`` key (dev stacks only).
     * ``url_resolver`` replaces DNS resolution in the URL policy (tests).
+    * ``txt_resolver`` looks up DNS TXT records for the catalog profile's shop-ownership proof; without one,
+      only the homepage ``<meta name="ashre-vendor">`` proof is checked.
     """
     if not registry_id:
         raise ValueError("registry_id must not be empty")
@@ -247,7 +251,7 @@ def create_registry_app(
                               {"vendor_id": vendor_id})
         try:
             outcome = await verify_vendor(candidate, http, clock, registry_id=registry_id, url_check=url_check,
-                                          allow_dev_keys=allow_dev_keys)
+                                          allow_dev_keys=allow_dev_keys, txt_resolver=txt_resolver)
         except VerificationFailed as failure:
             if changed_during(vendor_id, before):
                 raise conflict
@@ -288,10 +292,11 @@ def create_registry_app(
         currency: str | None = Query(None, min_length=3, max_length=3),
         verified: bool | None = Query(None),
         status: VendorStatus | None = Query(None),
+        profile: Profile | None = Query(None),
         limit: int = Query(20, ge=1, le=MAX_LIMIT),
     ) -> dict[str, Any]:
         query = DiscoverQuery(q=q, categories=category, ships_to=ships_to, currency=currency, verified=verified,
-                              status=status, limit=limit)
+                              status=status, profile=profile, limit=limit)
         records, total = discover(store.all(), query)
         vendors = []
         for r in records:

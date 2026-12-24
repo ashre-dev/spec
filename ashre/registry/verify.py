@@ -27,8 +27,10 @@ Every failure raises ``VerificationFailed`` with a stable machine-readable ``rea
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from pydantic import ValidationError
@@ -53,6 +55,7 @@ REASONS = (
     "challenge_vendor_id_mismatch", "challenge_purpose_mismatch", "challenge_nonce_mismatch",
     "challenge_endpoint_mismatch", "challenge_audience_mismatch", "challenge_stale", "challenge_signature_invalid",
     UNSAFE_URL, DEV_KEY,
+    "shop_unreachable", "shop_http_error", "shop_proof_missing",
 )
 DEFAULT_REGISTRY_ID = "ashre-registry"
 IDENTITY_MISMATCH = frozenset({"well_known_vendor_id_mismatch", "well_known_endpoint_mismatch", "well_known_key_mismatch"})
@@ -61,13 +64,22 @@ DEMOTING_REASONS = IDENTITY_MISMATCH | frozenset({
     "challenge_vendor_id_mismatch", "challenge_endpoint_mismatch",   # the vendor's own answer names another identity
     "challenge_signature_invalid",                                    # bad or missing signature
     DEV_KEY,                                                          # anyone can derive the private key
+    "shop_proof_missing",                                             # the shop no longer declares this listing
 })
 """The only reasons that demote an already-verified vendor (PLAN §4.13.17)."""
-UNREACHABLE_REASONS = frozenset({"well_known_unreachable", "challenge_unreachable", UNSAFE_URL})
+UNREACHABLE_REASONS = frozenset({"well_known_unreachable", "challenge_unreachable", UNSAFE_URL, "shop_unreachable"})
 """Transient reasons that mean "could not talk to the vendor" (recorded as health ``unreachable``)."""
 
 UrlCheck = Callable[[str], Awaitable[None]]
 Resolver = Callable[[str, int], list[str]]
+TxtResolver = Callable[[str], Awaitable[list[str]]]
+"""``name -> TXT strings`` (e.g. ``_ashre.shop.example``); injected so tests never touch real DNS."""
+
+SHOP_META = "ashre-vendor"
+SHOP_TXT_PREFIX = "_ashre."
+SHOP_HTML_LIMIT = 512 * 1024
+_META_RE = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTR_RE = re.compile(r"""([a-zA-Z_:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
 
 
 class VerificationFailed(Exception):
@@ -87,6 +99,8 @@ class VerificationOutcome:
     challenge: dict[str, Any]
     nonce: str
     kid: str
+    shop_proof: str | None = None
+    """Catalog profile: how the shop declared the listing (``"meta"`` or ``"dns"``)."""
 
 
 def same_key(a: Jwk, b: Jwk) -> bool:
@@ -220,14 +234,77 @@ async def run_key_challenge(manifest: VendorManifest, http: httpx.AsyncClient, c
     return body, nonce, kid
 
 
+def declared_vendor_ids(html: str) -> set[str]:
+    """Vendor ids a page declares with ``<meta name="ashre-vendor" content="...">`` (any attribute order)."""
+    found: set[str] = set()
+    for tag in _META_RE.findall(html):
+        attrs = {k.lower(): val.strip("\"'") for k, val in _ATTR_RE.findall(tag)}
+        if attrs.get("name", "").strip().lower() == SHOP_META and attrs.get("content"):
+            found.update(part.strip() for part in attrs["content"].split(",") if part.strip())
+    return found
+
+
+def _same_site(a: str, b: str) -> bool:
+    ha, hb = (urlparse(a).hostname or "").lower(), (urlparse(b).hostname or "").lower()
+    return ha.removeprefix("www.") == hb.removeprefix("www.")
+
+
+async def check_shop_ownership(manifest: VendorManifest, http: httpx.AsyncClient, *, url_check: UrlCheck | None = None,
+                               txt_resolver: TxtResolver | None = None) -> str:
+    """Catalog profile: the merchant's shop (``homepage``) must declare this listing (ASHRE-CAT-004).
+
+    Accepted proofs, either one: ``<meta name="ashre-vendor" content="<vendor_id>">`` on the homepage, or a DNS
+    TXT record ``ashre-vendor=<vendor_id>`` at ``_ashre.<shop host>`` (when a TXT resolver is configured).
+    Redirects are followed only within the same site (``www.`` ignored), each hop through ``url_check``.
+    Returns the proof used (``"meta"`` or ``"dns"``). Raises ``VerificationFailed``.
+    """
+    homepage = manifest.homepage or ""
+    host = (urlparse(homepage).hostname or "").lower()
+    if txt_resolver is not None and host:
+        try:
+            records = await txt_resolver(SHOP_TXT_PREFIX + host.removeprefix("www."))
+        except Exception:
+            records = []
+        if any(r.strip() == f"{SHOP_META}={manifest.vendor_id}" for r in records):
+            return "dns"
+    check = url_check or _no_check
+    url = homepage
+    for _ in range(4):
+        await check(url)
+        try:
+            resp = await http.get(url, follow_redirects=False, timeout=OUTBOUND_TIMEOUT_SECONDS,
+                                  headers={"Accept": "text/html"})
+        except httpx.HTTPError as exc:
+            raise VerificationFailed("shop_unreachable", f"GET {url} failed: {type(exc).__name__}") from exc
+        if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
+            nxt = urljoin(url, resp.headers["location"])
+            if not _same_site(homepage, nxt):
+                raise VerificationFailed("shop_proof_missing", f"{homepage} redirects to another site ({nxt})")
+            url = nxt
+            continue
+        if resp.status_code != 200:
+            raise VerificationFailed("shop_http_error", f"GET {url} answered HTTP {resp.status_code}")
+        if manifest.vendor_id in declared_vendor_ids(resp.text[:SHOP_HTML_LIMIT]):
+            return "meta"
+        raise VerificationFailed("shop_proof_missing",
+                                 f"{homepage} does not declare this listing: add "
+                                 f'<meta name="{SHOP_META}" content="{manifest.vendor_id}"> to the homepage, or a '
+                                 f"DNS TXT record {SHOP_META}={manifest.vendor_id} at {SHOP_TXT_PREFIX}{host}")
+    raise VerificationFailed("shop_http_error", f"{homepage}: too many redirects")
+
+
 async def verify_vendor(manifest: VendorManifest, http: httpx.AsyncClient, clock: Clock, *,
                         registry_id: str = DEFAULT_REGISTRY_ID, nonce: str | None = None,
-                        url_check: UrlCheck | None = None, allow_dev_keys: bool = False) -> VerificationOutcome:
+                        url_check: UrlCheck | None = None, allow_dev_keys: bool = False,
+                        txt_resolver: TxtResolver | None = None) -> VerificationOutcome:
     """Run the key policy, the well-known match and the key challenge against the candidate
-    ``manifest``. Raises ``VerificationFailed``."""
+    ``manifest``; for the catalog profile also the shop-ownership proof. Raises ``VerificationFailed``."""
     check_key_policy(manifest, allow_dev_keys=allow_dev_keys)
     served = await fetch_well_known(manifest, http, url_check=url_check)
     match_well_known(manifest, served)
     body, used_nonce, kid = await run_key_challenge(manifest, http, clock, registry_id=registry_id, nonce=nonce,
                                                     url_check=url_check)
-    return VerificationOutcome(well_known=served, challenge=body, nonce=used_nonce, kid=kid)
+    proof = None
+    if manifest.profile == "catalog":
+        proof = await check_shop_ownership(manifest, http, url_check=url_check, txt_resolver=txt_resolver)
+    return VerificationOutcome(well_known=served, challenge=body, nonce=used_nonce, kid=kid, shop_proof=proof)

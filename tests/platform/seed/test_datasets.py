@@ -225,7 +225,8 @@ def test_voltline_generator_is_deterministic():
 def test_voltline_generator_snapshot_count_and_digest():
     products = build_catalog().products
     assert len(products) == VOLTLINE_SKU_COUNT
-    assert digest([p.model_dump(mode="json") for p in products]) == VOLTLINE_DIGEST
+    # ``url`` (v0.3, product links for the catalog profile) is unset in the seed data and not part of the snapshot.
+    assert digest([p.model_dump(mode="json", exclude={"url"}) for p in products]) == VOLTLINE_DIGEST
 
 
 def test_voltline_covers_full_e12_resistor_range_at_two_power_ratings(voltline):

@@ -26,6 +26,7 @@ from ..protocol.models import (
     AttributeValue,
     Country,
     Currency,
+    HttpUrl,
     Money,
     OrderStatus,
     Params,
@@ -54,6 +55,7 @@ class ProductPatch(Params):
     attributes: dict[str, AttributeValue] | None = None
     ships_to: list[Country] | None = None
     family: str | None = Field(default=None, max_length=80)
+    url: HttpUrl | None = Field(default=None, max_length=2048)
     stock: int | None = Field(default=None, ge=0)
     force: bool = False
     """With ``stock``: allow going below the units held by reservations (releases the newest holds)."""

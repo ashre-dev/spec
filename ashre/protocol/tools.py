@@ -81,3 +81,16 @@ _SPECS = [
 TOOLS: dict[str, ToolSpec] = {s.name: s for s in _SPECS}
 TOOL_NAMES: tuple[str, ...] = tuple(TOOLS)
 GATED_TOOLS: frozenset[str] = frozenset(s.name for s in _SPECS if s.gated)
+
+CATALOG_PROFILE_TOOLS: tuple[str, ...] = (CATALOG_INFO, SEARCH_PRODUCTS, GET_PRODUCT, LIST_PRODUCTS, CATALOG_CHANGES)
+"""The five tools a catalog-profile vendor serves, all free (v0.3 draft, ASHRE-CAT-001/002)."""
+
+
+def tools_for_profile(profile: str) -> tuple[str, ...]:
+    """Tool names a vendor of ``profile`` serves, in ``TOOLS`` order."""
+    return CATALOG_PROFILE_TOOLS if profile == "catalog" else TOOL_NAMES
+
+
+def is_gated(name: str, profile: str) -> bool:
+    """Whether ``name`` needs a paid access token for a vendor of ``profile``."""
+    return profile != "catalog" and TOOLS[name].gated
