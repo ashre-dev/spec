@@ -438,6 +438,7 @@ def session_view(session: Any, *, events_url_prefix: str = "/api/sessions") -> d
         "last_seq": events[-1].seq if events and hasattr(events[-1], "seq") else (_eseq(events[-1]) if events else 0),
         "vendors": _vendor_rows(events),
         "offers": offers,
+        "shop_links": _shop_links_from_events(events),
         "decision": decision,
         "order_id": order_id,
         "error": error,
@@ -448,6 +449,28 @@ def session_view(session: Any, *, events_url_prefix: str = "/api/sessions") -> d
     if snap is not None:
         _merge_snapshot(view, snap, terminal_seen=any(_etype(e) in TERMINAL_TYPES for e in events))
     return view
+
+
+_LINK_KEYS = ("vendor_id", "vendor_name", "operator", "homepage", "sku", "name", "price", "currency", "in_stock",
+              "url", "rank", "kind", "price_is_indicative")
+
+
+def clean_shop_links(links: Any) -> list[dict[str, Any]]:
+    """Catalog-profile results (v0.3 draft): buy on the merchant's webshop. Vendor data: known keys only, and only
+    http(s) links reach the browser."""
+    out = []
+    for link in links if isinstance(links, list) else []:
+        if isinstance(link, dict) and str(link.get("url", "")).lower().startswith(("http://", "https://")):
+            out.append({k: link.get(k) for k in _LINK_KEYS})
+    return out
+
+
+def _shop_links_from_events(events: list[Any]) -> list[dict[str, Any]]:
+    for ev in reversed(events):
+        links = _edata(ev).get("shop_links")
+        if links:
+            return clean_shop_links(links)
+    return []
 
 
 def _snapshot(session: Any) -> dict[str, Any] | None:
@@ -486,6 +509,8 @@ def _merge_snapshot(view: dict[str, Any], snap: dict[str, Any], *, terminal_seen
         offers = [normalize_offer(o, recommended_offer_id=rec, rank=i + 1) for i, o in enumerate(snap["offers"])]
         offers.sort(key=lambda o: (o["rank"] if isinstance(o["rank"], int) else 999))
         view["offers"] = offers
+    if isinstance(snap.get("shop_links"), list) and snap["shop_links"]:
+        view["shop_links"] = clean_shop_links(snap["shop_links"])
     if isinstance(snap.get("decision"), dict):
         view["decision"] = {**snap["decision"], **(view["decision"] or {})}
     if isinstance(snap.get("error"), dict) and snap["error"].get("message"):

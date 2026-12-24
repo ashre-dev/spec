@@ -295,6 +295,28 @@ class Substitution(BaseModel):
         return self.replacement.sku if self.replacement else None
 
 
+class ShopLink(BaseModel):
+    """A product from a catalog-profile shop (listing level 1, v0.3 draft): the shopper buys on the merchant's
+    own webshop. The price is indicative (not signed, not price-locked); the agent never pays these."""
+
+    vendor_id: str
+    vendor_name: str
+    operator: str | None = None
+    homepage: str | None = None
+    sku: str
+    name: str
+    price: str
+    currency: str
+    in_stock: bool
+    url: str
+    rank: int
+    score: float | None = None
+    explanation: str = ""
+
+    def public_dict(self) -> dict[str, Any]:
+        return {**self.model_dump(mode="json"), "kind": "shop_link", "price_is_indicative": True}
+
+
 class Offer(BaseModel):
     """One verified, price-locked offer awaiting the shopper's decision.
 
@@ -551,6 +573,8 @@ class BuyerSession:
     state: SessionState = SessionState.DISCOVERING
     intent: ShoppingIntent | None = None
     offers: list[Offer] = field(default_factory=list)
+    shop_links: list[ShopLink] = field(default_factory=list)
+    """Catalog-profile results: buy on the merchant's webshop (never paid by the agent)."""
     order: OrderRecord | None = None
     error: str | None = None
     error_code: str | None = None
@@ -629,6 +653,7 @@ class BuyerSession:
             "payments": payments, "created_at": self.created_at, "updated_at": self.updated_at,
             "last_seq": self.bus.last_seq, "vendors": list(self.vendors.values()), "skipped": self.skipped,
             "offers": [o.public_dict() for o in self.offers],
+            "shop_links": [link.public_dict() for link in self.shop_links],
             "recommended_offer_id": self.offers[0].offer_id if self.offers else None,
             "explanation": self.explanation, "plan": self.plan, "decision": self.decision,
             "order_id": self.order.order_id if self.order else None,
@@ -981,7 +1006,8 @@ class BuyerAgent:
         shutdown = False
         try:
             await body(s)
-            await self._approve_and_buy(s)
+            if not s.terminal:  # a body may end the session itself (only shop links: nothing to approve)
+                await self._approve_and_buy(s)
         except _Cancelled as c:
             summary = ("Session ended: the shopper declined the offers; nothing was bought." if c.reason == "declined"
                        else "Session cancelled by the shopper; nothing was bought.")
@@ -1096,7 +1122,9 @@ class BuyerAgent:
         m = r.manifest
         return {"vendor_id": r.vendor_id, "name": m.name, "verified": r.verified, "status": r.status.value,
                 "health": r.health.status if r.health else None, "mcp_endpoint": m.mcp_endpoint,
-                "access": {"price": m.access.price, "currency": m.access.currency}, "categories": m.categories}
+                "profile": m.profile, "operator": m.operator,
+                "access": {"price": m.access.price, "currency": m.access.currency} if m.access else None,
+                "categories": m.categories}
 
     async def _open(self, s: BuyerSession, record: VendorRecord) -> _Visit:
         """Trust-check and connect to one vendor. Raises ``_Skip`` with a console reason code."""
@@ -1113,8 +1141,8 @@ class BuyerAgent:
             raise _Skip("error", f"the registry could not confirm {name}'s key ({exc}).")
         if not keys:
             raise _Skip("not_verified", f"the registry serves no verified key for {name}, so it was not contacted.")
-        accepted = record.manifest.payment.methods
-        if s.method not in accepted:  # R1-06: never pay for access to a vendor we could not pay for the order
+        accepted = record.manifest.payment.methods if record.manifest.payment else None
+        if accepted is not None and s.method not in accepted:  # R1-06: never pay for access we could not use
             raise _Skip("error", f"{name} does not accept {s.method} payments for orders (it accepts "
                                  f"{', '.join(accepted)}), so it was not contacted.")
         visit = _Visit(record, VendorSession(record, self.http, on_wire=self._wire_callback(s, vid), clock=self.clock))
@@ -1128,12 +1156,18 @@ class BuyerAgent:
             raise _Skip("error", f"{name} did not complete the MCP handshake ({exc.message}).")
         s.vendors[vid]["status"] = "connected"
         server = visit.session.client.server_info
+        if info.access is None:  # catalog profile
+            cost = "catalog access is free; shoppers buy on the merchant's own webshop"
+            access = None
+        else:
+            cost = f"catalog access costs {info.access.price} {info.access.currency}"
+            access = {"price": info.access.price, "currency": info.access.currency}
         self._emit(s, E.VENDOR_CONNECTED, vid,
                    f"Connected to {name}: {info.catalog.product_count} products at catalog version "
-                   f"{info.catalog.version}; catalog access costs {info.access.price} {info.access.currency}.",
+                   f"{info.catalog.version}; {cost}.",
                    vendor=vid, vendor_id=vid, name=name, protocol_version=info.protocol_version,
                    server_info={"name": server.get("name"), "version": server.get("version")},
-                   catalog=info.catalog, access={"price": info.access.price, "currency": info.access.currency})
+                   catalog=info.catalog, access=access, profile=info.profile, operator=info.operator)
         return visit
 
     def _skip(self, s: BuyerSession, record: VendorRecord, reason: str, message: str) -> None:
@@ -1317,9 +1351,23 @@ class BuyerAgent:
                                         f"{intent.describe()}; nothing was bought.")
         s.explanation = await self._explain(intent, ranked)
         offers: list[Offer] = []
+        links: list[ShopLink] = []
         for sc in ranked:
+            record = s._visits[sc.vendor_id].record
+            if record.manifest.profile == "catalog":  # listing level 1: link to the shop, never quote or pay
+                p = sc.candidate.product
+                url = p.get("url") if isinstance(p, dict) else getattr(p, "url", None)
+                if url and len(links) < s.max_offers:
+                    get = (p.get if isinstance(p, dict) else lambda k, d=None: getattr(p, k, d))
+                    links.append(ShopLink(
+                        vendor_id=sc.vendor_id, vendor_name=record.manifest.name, operator=record.manifest.operator,
+                        homepage=record.manifest.homepage, sku=sc.sku, name=str(get("name", "")),
+                        price=str(get("price", "")), currency=str(get("currency", "")),
+                        in_stock=bool(get("in_stock", True)), url=url, rank=len(links) + 1, score=sc.score,
+                        explanation="; ".join(sc.breakdown.reasons)))
+                continue
             if len(offers) >= s.max_offers:
-                break
+                continue
             self._checkpoint(s)
             offer = await self._quote_offer(
                 s, s._visits[sc.vendor_id], [QuoteItem(sku=sc.sku, quantity=sc.candidate.quantity)],
@@ -1327,6 +1375,19 @@ class BuyerAgent:
                 explanation="; ".join(sc.breakdown.reasons))
             if offer is not None:
                 offers.append(offer)
+        s.shop_links = links
+        if links:
+            best = links[0]
+            self._emit(s, E.VENDOR_SEARCH_RESULTS, best.vendor_id,
+                       f"{len(links)} product(s) are sold on the merchants' own webshops; the best is {best.name} from "
+                       f"{best.vendor_name} at {best.price} {best.currency} (indicative price; buy at {best.url}).",
+                       vendor=best.vendor_id, vendor_id=best.vendor_id, shop_links=[x.public_dict() for x in links])
+        if not offers and links:
+            self._end(s, S.COMPLETED, E.SESSION_COMPLETED,
+                      f"Found {len(links)} product(s) on the merchants' own webshops; nothing was bought by the agent. "
+                      f"Best: {links[0].name} from {links[0].vendor_name} at {links[0].price} {links[0].currency}, "
+                      f"buy at {links[0].url}.", shop_links=[x.public_dict() for x in links], order_id=None)
+            return
         if not offers:
             raise _Failure("no_offers", "No vendor returned a quote that verified; nothing was bought.")
         s.offers = offers
@@ -1442,6 +1503,7 @@ class BuyerAgent:
                    f"{len(s.offers)} verified offer(s) ready; the best is {best.title} from {best.vendor_name} for "
                    f"{best.total} {best.currency}. Waiting for the shopper's decision.",
                    offers=[o.public_dict() for o in s.offers], recommended_offer_id=best.offer_id,
+                   shop_links=[x.public_dict() for x in s.shop_links],
                    expires_at=min(o.expires_at for o in s.offers), explanation=s.explanation,
                    requote=s._requotes > 0, plan=s.plan or None)
         s._idle.set()
