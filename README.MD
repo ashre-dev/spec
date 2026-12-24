@@ -68,6 +68,19 @@ uv run ashre conformance http://127.0.0.1:8202/mcp --pay --psp-url http://127.0.
 uv run ashre reset               # wipe local state in ./var
 ```
 
+Onboard a webshop in seconds (v0.3 draft, listing level 1: the shopper still buys on the merchant's webshop):
+
+```bash
+uv run ashre onboard http://127.0.0.1:8400 --ships-to FI,SE   # Kuura Knitwear, the demo shop `ashre up` starts
+curl -X POST http://127.0.0.1:8400/admin/declare/kuura-knitwear  # demo only: "paste" the ownership tag
+uv run ashre onboard http://127.0.0.1:8400                       # re-check: live, findable by agents
+uv run ashre shop "merino socks" --ships-to FI                    # offers + links to the shop's own pages
+```
+
+The design is in `planning/v0.3-onboarding.md`, the protocol additions in `spec/ashre-v0.3-catalog-profile.md`,
+and a 1:49 explainer video recorded from these exact messages in `docs/assets/video/` (rebuild with
+`scripts/video/build_video.sh`).
+
 Run the whole network in one process (tests, notebooks):
 
 ```python
@@ -87,7 +100,7 @@ stack = await InProcessStack.start()          # PSP + registry + Kestrel + Voltl
 
 ```
 ashre/            platform v0.2 (see table above)
-spec/             normative spec v0.2 + JSON Schemas
+spec/             normative spec v0.2 + JSON Schemas; v0.3 draft addendum (catalog profile)
 planning/         plan, validation log, design specs, reviews
 tests/platform/   v0.2 tests (unit, component, contract, e2e, lifecycle, conformance)
 src/, sdk/        v0.1 prototype (frozen)
