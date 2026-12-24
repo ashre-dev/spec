@@ -1,0 +1,145 @@
+{
+  "meta": {
+    "captured_at": "2027-01-15T10:00:00Z (simulated clock)",
+    "source": "scripts/video/build_story.py",
+    "note": "Kuura Knitwear is a fictional demo shop. Timings measured in-process on the reference platform; real networks add latency."
+  },
+  "shop": {
+    "name": "Kuura Knitwear",
+    "url": "https://kuura-knitwear.example",
+    "platform": "Shopify-style storefront"
+  },
+  "onboard": {
+    "request": {
+      "shop_url": "https://kuura-knitwear.example",
+      "ships_to": [
+        "FI",
+        "SE",
+        "EE"
+      ]
+    },
+    "catalog_sample": {
+      "title": "Aurora crew-neck sweater",
+      "product_type": "Sweaters",
+      "variants": [
+        {
+          "id": 70051,
+          "price": "149.00",
+          "available": true
+        },
+        {
+          "id": 70052,
+          "price": "149.00",
+          "available": true
+        }
+      ]
+    },
+    "mapped_sample": {
+      "sku": "SHP-70011",
+      "name": "Kuura merino beanie — Frost grey",
+      "price": "34.00",
+      "category": "hats",
+      "url": "https://kuura-knitwear.example/products/kuura-merino-beanie?variant=70011"
+    },
+    "registration": {
+      "vendor_id": "kuura-knitwear",
+      "profile": "catalog",
+      "homepage": "https://kuura-knitwear.example",
+      "operator": "ashre-hosted",
+      "mcp_endpoint": "https://kuura-knitwear.shops.ashre.example/mcp"
+    },
+    "challenge": {
+      "object": "challenge_response",
+      "vendor_id": "kuura-knitwear",
+      "nonce": "ucF4TGSGwkI9Ff…",
+      "signature": {
+        "alg": "Ed25519",
+        "value": "gJKG_1Qa0OM8JKQuaG…"
+      }
+    },
+    "meta_tag": "<meta name=\"ashre-vendor\" content=\"kuura-knitwear\">",
+    "status": "live",
+    "timings": {
+      "import_s": 0.002,
+      "host_s": 0.026,
+      "register_verify_s": 0.004,
+      "total_s": 0.032
+    }
+  },
+  "shopper": {
+    "ask": "Warm merino socks for hiking, delivered to Finland.",
+    "discover_request": "GET /v2/vendors?ships_to=FI&verified=true&q=knitwear",
+    "discovered": {
+      "vendor_id": "kuura-knitwear",
+      "verified": true,
+      "profile": "catalog",
+      "operator": "ashre-hosted",
+      "mcp_endpoint": "https://kuura-knitwear.shops.ashre.example/mcp"
+    },
+    "search_request": {
+      "name": "search_products",
+      "arguments": {
+        "query": "warm merino socks",
+        "ships_to": "FI",
+        "page_size": 3
+      }
+    },
+    "results": [
+      {
+        "sku": "SHP-70071",
+        "name": "Hiking merino socks",
+        "price": "24.00",
+        "currency": "EUR",
+        "in_stock": true,
+        "url": "https://kuura-knitwear.example/products/hiking-socks"
+      },
+      {
+        "sku": "SHP-70011",
+        "name": "Kuura merino beanie — Frost grey",
+        "price": "34.00",
+        "currency": "EUR",
+        "in_stock": true,
+        "url": "https://kuura-knitwear.example/products/kuura-merino-beanie?variant=70011"
+      },
+      {
+        "sku": "SHP-70012",
+        "name": "Kuura merino beanie — Lingonberry red",
+        "price": "34.00",
+        "currency": "EUR",
+        "in_stock": true,
+        "url": "https://kuura-knitwear.example/products/kuura-merino-beanie?variant=70012"
+      }
+    ],
+    "answer": "Hiking merino socks — €24.00 at Kuura Knitwear",
+    "landing": {
+      "url": "https://kuura-knitwear.example/products/hiking-socks",
+      "status": 200,
+      "title": "Hiking merino socks — Kuura Knitwear"
+    }
+  },
+  "sync": {
+    "change": "Hiking merino socks: €24.00 → €19.00 on the webshop",
+    "result": {
+      "updated": 1,
+      "created": 0,
+      "deprecated": 0,
+      "catalog_version": 18
+    },
+    "event": {
+      "type": "product.price_changed",
+      "sku": "SHP-70071",
+      "version": 18,
+      "changes": {
+        "price": [
+          "24.00",
+          "19.00"
+        ]
+      }
+    },
+    "agent_sees": {
+      "sku": "SHP-70071",
+      "price": "19.00",
+      "version": 2
+    }
+  }
+}
