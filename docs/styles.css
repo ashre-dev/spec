@@ -146,8 +146,13 @@ section[id], div[id] { scroll-margin-top: 84px; }
   max-width: 11ch; text-wrap: balance;
 }
 .hero-lede { margin-top: 30px; max-width: 46ch; font-size: clamp(1.05rem, 1.5vw, 1.22rem); color: var(--fg-mid); line-height: 1.6; }
+.hero-video { margin-top: 44px; max-width: 560px; pointer-events: auto; }
+.hero-video video { display: block; width: 100%; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); background: #000; }
+.hero-video figcaption { margin-top: 10px; font-size: .9rem; color: var(--fg-mid); }
+@media (min-width: 1100px) { .hero-inner { display: grid; grid-template-columns: 1fr 520px; column-gap: 56px; align-items: center; }
+  .hero-inner > :not(.hero-video) { grid-column: 1; } .hero-video { grid-column: 2; grid-row: 1 / span 4; margin-top: 0; } }
 .hero-ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 22px 30px; margin-top: 38px; }
-@media (max-width: 900px) { .hero { min-height: 0; padding: 112px 0 330px; } }
+@media (max-width: 900px) { .hero { min-height: 0; padding: 112px 0 80px; } }
 
 /* ── Cream bands ── */
 .band-cream { background: var(--cream); color: var(--ink); }
