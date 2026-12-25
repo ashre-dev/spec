@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "source": "scripts/video-park/build_story.py",
+    "note": "Kuura Knitwear is a fictional demo shop; names, prices and statuses come from a run of the ASHRE reference platform."
+  },
+  "shop": {
+    "name": "Kuura Knitwear",
+    "address": "kuura-knitwear.example"
+  },
+  "product": {
+    "name": "Aurora crew-neck sweater",
+    "size": "M",
+    "in_stock": true,
+    "price_before": "149.00",
+    "price_after": "125.00",
+    "change": "product.price_changed"
+  },
+  "wish": {
+    "what": "Merino sweater",
+    "budget": "130",
+    "by": "February",
+    "ask_first": true,
+    "said": "I want a sweater like this before my Lapland trip in February. Under €130. Ask me before you buy."
+  },
+  "shops": [
+    {
+      "name": "Kestrel Outdoor Co.",
+      "checked": true,
+      "match": false
+    },
+    {
+      "name": "Kuura Knitwear",
+      "checked": true,
+      "match": true
+    },
+    {
+      "name": "Voltline Components",
+      "checked": true,
+      "match": false
+    }
+  ]
+}

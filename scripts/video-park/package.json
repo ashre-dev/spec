@@ -1,0 +1,17 @@
+{
+  "name": "ashre-video-park",
+  "private": true,
+  "description": "The 'hand it to your assistant' explainer, made with Remotion (React). Render: npm run render",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "still": "remotion still src/index.jsx Park",
+    "render": "remotion render src/index.jsx Park out/ashre-hand-it-over.mp4 --codec=h264 --crf=20"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/google-fonts": "4.0.549",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.549"
+  }
+}
