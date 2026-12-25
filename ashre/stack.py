@@ -94,13 +94,14 @@ class InProcessStack:
         verify: bool = True,
         raise_app_exceptions: bool = True,
         db_dir: str | None = None,
+        txt_resolver: Any = None,
     ) -> "InProcessStack":
         """Build, wire, register and (by default) verify the whole network.
 
-        ``vendors`` items are seed vendor ids or ``VendorConfig`` instances. ``db_dir`` persists every
-        service's SQLite file there instead of in memory.
+        ``vendors`` items are seed vendor ids or ``VendorConfig`` instances (catalog-profile configs get no PSP
+        account). ``db_dir`` persists every service's SQLite file there instead of in memory. ``txt_resolver``
+        is handed to the registry for DNS shop-ownership proofs.
         """
-        from .vendor.app import create_vendor_app
         from .vendor.config import VendorConfig
 
         clock = clock or SystemClock()
@@ -115,11 +116,10 @@ class InProcessStack:
         # Dev harness: vendors live on *.test hosts and use derivable dev keys, so the registry is told
         # to allow private URLs and dev keys (both refused by default, PLAN §4.13.15-16).
         registry_app = create_registry_app(db("registry"), clock=clock, http_client=http, registry_id=REGISTRY_ID,
-                                           allow_private_urls=True, allow_dev_keys=True)
+                                           allow_private_urls=True, allow_dev_keys=True, txt_resolver=txt_resolver)
         transport.mount(REGISTRY_URL, registry_app)
 
         stack = cls(clock=clock, transport=transport, http=http, psp_app=psp_app, registry_app=registry_app)
-        psp_admin = stack.psp_admin()
 
         for item in vendors:
             if isinstance(item, VendorConfig):
@@ -129,21 +129,35 @@ class InProcessStack:
                     str(item), vendor_origin(str(item)), admin_key=VENDOR_ADMIN_KEY, db_path=db(str(item)),
                     psp_url=PSP_URL, allow_private_callbacks=True,
                 )
-            account = await psp_admin.ensure_account(config.payment.account_id, config.name)
-            secret = account["secret_key"]
-            stack.psp_secrets[config.vendor_id] = secret
-            gateway = PspGateway(PSP_URL, config.payment.account_id, http, secret)
-            # The stack is a dev/test harness: it injects the derivable development key explicitly
-            # (vendors refuse to *default* to it outside dev mode, PLAN §4.13.15).
-            app = create_vendor_app(config, clock=clock, http_client=http, gateway=gateway, keypair=config.keypair())
-            transport.mount(config.base_url, app)
-            stack.vendors[config.vendor_id] = VendorHandle(config.vendor_id, config.base_url, app, config, config.admin_key)
+            stack.add_vendor_app(config, await stack._gateway_for(config))
 
         for handle in stack.vendors.values():
             await stack.register(handle.vendor_id, verify=verify)
         return stack
 
     # ----------------------------------------------------------------- helpers
+
+    async def _gateway_for(self, config: Any) -> Any:
+        """A PSP gateway on the vendor's own account, created on demand; ``None`` for the catalog profile."""
+        if config.payment is None:
+            return None
+        account = await self.psp_admin().ensure_account(config.payment.account_id, config.name)
+        secret = account["secret_key"]
+        self.psp_secrets[config.vendor_id] = secret
+        return PspGateway(self.psp_url, config.payment.account_id, self.http, secret)
+
+    def add_vendor_app(self, config: Any, gateway: Any = None, keypair: Any = None) -> VendorHandle:
+        """Build a vendor app for ``config``, mount it at its origin and track it (not yet registered)."""
+        from .vendor.app import create_vendor_app
+
+        # The stack is a dev/test harness: it injects the vendor's key explicitly (the derivable development
+        # key for seed configs without a seed; vendors refuse to *default* to it outside dev mode, §4.13.15).
+        app = create_vendor_app(config, clock=self.clock, http_client=self.http, gateway=gateway,
+                                keypair=keypair or config.keypair())
+        self.transport.mount(config.base_url, app)
+        handle = VendorHandle(config.vendor_id, config.base_url, app, config, config.admin_key)
+        self.vendors[config.vendor_id] = handle
+        return handle
 
     def psp_admin(self) -> PspAdmin:
         return PspAdmin(self.psp_url, self.http, admin_key=PSP_ADMIN_KEY)

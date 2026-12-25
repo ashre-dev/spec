@@ -409,6 +409,9 @@ td.num, th.num { text-align: right; }
 .offer-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .offer-card[data-recommended="true"] { border-color: var(--ok); }
 .offer-card[data-expired="true"] { opacity: .55; }
+.shop-links { margin-top: var(--space-5, 24px); }
+.shop-links-title { font-size: var(--fs-md, 1rem); margin: 0; }
+.shop-link-card { border-style: dashed; }
 .offer-vendor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
 .offer-vendor .vendor-name { font-weight: 600; }
 .offer-title { font-size: var(--fs-lg); line-height: var(--lh-lg); font-weight: 600; }

@@ -50,7 +50,7 @@ from .search import SearchIndex
 from .store import VendorStore
 
 CONTENT_FIELDS = ("name", "description", "category", "tags", "brand", "price", "currency", "attributes", "ships_to",
-                  "family")
+                  "family", "url")
 LIFECYCLE_FIELDS = ("status", "replaced_by", "deprecated_at", "sunset_at", "discontinued_at", "lifecycle_note")
 INDEX_FIELDS = ("name", "description", "category", "tags", "brand", "attributes")
 SUMMARY_CHARS = 200
@@ -77,6 +77,7 @@ def content_of(inp: ProductInput) -> dict[str, Any]:
         "attributes": dict(inp.attributes),
         "ships_to": list(inp.ships_to) if inp.ships_to is not None else None,
         "family": inp.family,
+        "url": inp.url,
     }
 
 
@@ -201,7 +202,7 @@ class Catalog:
             stock=row["stock"], available=available, in_stock=available > 0,
             purchasable=lifecycle.is_purchasable(row, now) and available > 0,  # spec §8.4 [ASHRE-TOOL-013]
             attributes=dict(row["attributes"]),
-            ships_to=self.ships_to(row), family=row["family"], status=ProductStatus(row["status"]),
+            ships_to=self.ships_to(row), family=row["family"], url=row.get("url"), status=ProductStatus(row["status"]),
             version=row["version"], replaced_by=row["replaced_by"], deprecated_at=row["deprecated_at"],
             sunset_at=row["sunset_at"], discontinued_at=row["discontinued_at"], lifecycle_note=row["lifecycle_note"],
             created_at=row["created_at"], updated_at=row["updated_at"],
@@ -214,7 +215,7 @@ class Catalog:
             sku=row["sku"], name=row["name"], category=row["category"], brand=row["brand"], price=row["price"],
             currency=row["currency"], status=ProductStatus(row["status"]), in_stock=available > 0,
             available=available, replaced_by=row["replaced_by"], summary=summary, tags=list(row["tags"]),
-            attributes=dict(row["attributes"]), score=score,
+            attributes=dict(row["attributes"]), score=score, url=row.get("url"),
         )
 
     def get_product(self, sku: str) -> Product:

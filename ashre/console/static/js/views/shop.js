@@ -574,9 +574,11 @@ class LiveSession {
 
   async showApproval(ev) {
     let offers = null;
+    let links = (ev.data || {}).shop_links || [];
     try {
       const snap = await get(`/api/sessions/${encodeURIComponent(this.id)}`);
       offers = snap.offers;
+      links = snap.shop_links || links;
     } catch {
       offers = (ev.data || {}).offers || [];
     }
@@ -597,6 +599,7 @@ class LiveSession {
     } else {
       panel.append(h("ul", { class: "offers", role: "list" }, offers.map((o) => h("li", {}, this.offerCard(o)))));
     }
+    if (links.length) panel.append(this.shopLinks(links, "Also sold on the merchants' own webshops"));
     panel.append(this.declineRow());
     replace(this.panelArea, panel);
     $("#approval-title").focus();
@@ -789,7 +792,36 @@ class LiveSession {
     });
   }
 
+  // Catalog-profile shops (listing level 1): the shopper buys on the merchant's own webshop. Prices are
+  // indicative and the agent never pays these. Links come from vendors: only http(s), set as attributes.
+  shopLinks(links, title) {
+    const safe = (u) => (/^https?:\/\//i.test(String(u || "")) ? String(u) : null);
+    const cards = links.filter((l) => safe(l.url)).map((l) => h("li", {},
+      h("article", { class: "offer-card shop-link-card" },
+        h("div", { class: "offer-vendor" }, h("span", { class: "vendor-name", text: l.vendor_name }),
+          l.operator ? badge("hosted", `hosted · ${l.operator}`, "muted") : null),
+        h("div", { class: "offer-title", text: l.name }),
+        h("div", { class: "mid small", text: `${money(l.price, l.currency || this.cur)} · indicative price · ${l.in_stock ? "in stock" : "out of stock"}` }),
+        h("a", { class: "btn btn-secondary", href: safe(l.url), target: "_blank", rel: "noopener noreferrer",
+                 text: `Buy on ${l.vendor_name}` }),
+        h("p", { class: "small mid", text: "You buy on the merchant's webshop; the agent pays nothing here." }))));
+    return h("section", { class: "shop-links", "aria-label": title },
+      h("h3", { class: "shop-links-title", text: title }),
+      h("ul", { class: "offers", role: "list" }, cards));
+  }
+
   async showReceipt(d) {
+    if (!d.order_id && (d.shop_links || []).length) {  // only catalog-profile shops matched: nothing was bought
+      if (this.destroyed) return;
+      const panel = h("section", { id: "links-panel", class: "panel", "aria-labelledby": "links-title" },
+        h("h2", { id: "links-title", class: "hashed", tabindex: "-1", text: "Found on the merchants' own webshops" }),
+        h("p", { class: "mid", text: "These shops sell on their own sites. Open a product to buy it there; nothing was paid." }),
+        this.shopLinks(d.shop_links, "Shop links"),
+        h("a", { class: "btn btn-primary", href: "#/shop", text: t("session.newSearch") }));
+      replace(this.panelArea, panel);
+      $("#links-title").focus();
+      return;
+    }
     let order = null;
     if (d.order_id) {
       try { order = await get(`/api/orders/${encodeURIComponent(d.order_id)}`); } catch { order = null; }

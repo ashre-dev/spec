@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ASHRE for webshops</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#171512; --raise:#211E1B; --raise2:#2A2622; --deep:#0F0E0C; --line:rgba(240,235,227,.14); --fg:#F0EBE3;
+          --mid:#C2B9B0; --lo:#8E837A; --ash:#A89D93; --red:#E84040; --red-hi:#F25A5A; --mint:#3DD68C;
+          --paper:#F6F1EA; --paper2:#ECE5DB; --ink:#2A2420; --ink2:#6E645C; --berry:#8A2A2A; }
+  * { box-sizing:border-box; margin:0; padding:0 }
+  html, body { width:1280px; height:720px; overflow:hidden; background:var(--bg); color:var(--fg);
+               font-family:Inter, system-ui, sans-serif; -webkit-font-smoothing:antialiased }
+  #stage { position:relative; width:1280px; height:720px; overflow:hidden }
+  .obj { position:absolute; left:0; top:0; transform-origin:0 0; opacity:0 }
+  svg.ic { display:block }
+
+  /* top bar */
+  #top { position:absolute; inset:0 0 auto 0; height:58px; display:flex; align-items:center; padding:0 32px; z-index:5 }
+  .brand { display:flex; align-items:center; gap:9px; font-weight:800; letter-spacing:-.02em; font-size:19px }
+  .brand b { color:var(--red) } .brand svg { width:25px; height:25px }
+  #chapter { margin-left:28px; font-size:16px; font-weight:600; color:var(--mid) }
+  #chapter span { color:var(--red); margin-right:8px }
+  #demo { margin-left:auto; font-size:12.5px; color:var(--lo) }
+
+  /* connecting lines */
+  svg#links { position:absolute; left:0; top:0; width:1280px; height:720px; z-index:1; overflow:visible }
+  .ln { fill:none; stroke:var(--ash); stroke-width:2.4; stroke-dasharray:7 8; stroke-linecap:round }
+  .ln.red { stroke:var(--red) } .ln.ok { stroke:var(--mint) }
+  .dot { fill:var(--red) } .dot.ok { fill:var(--mint) } .dot.ash { fill:var(--fg) }
+  .ring { fill:none; stroke:var(--ash) }
+
+  /* phone */
+  #phone { width:250px; height:494px; border-radius:38px; background:#0B0A09; border:1px solid rgba(240,235,227,.22);
+           padding:10px; z-index:3; box-shadow:0 24px 60px rgba(0,0,0,.45) }
+  .screen { width:100%; height:100%; border-radius:29px; background:#1D1A17; overflow:hidden; display:flex; flex-direction:column }
+  .ph-notch { flex:none; width:78px; height:20px; border-radius:12px; background:#0B0A09; margin:8px auto 0 }
+  .ph-head { flex:none; display:flex; align-items:center; gap:8px; padding:10px 16px 12px; font-weight:700; font-size:15px;
+             border-bottom:1px solid var(--line) }
+  .ph-head svg { width:18px; height:18px }
+  .chat { flex:1; overflow:hidden; padding:12px 12px; display:flex; flex-direction:column; gap:9px; font-size:13.5px; line-height:1.42 }
+  .bub { max-width:88%; padding:9px 12px; border-radius:16px }
+  .bub.me { align-self:flex-end; background:#3B201D; border:1px solid rgba(232,64,64,.45); border-bottom-right-radius:5px }
+  .bub.ai { align-self:flex-start; background:var(--raise2); border-bottom-left-radius:5px; color:var(--fg) }
+  .bub.ai .mk { display:inline-block; width:14px; height:14px; vertical-align:-2px; margin:0 2px }
+  .typing { display:flex; gap:5px; padding:12px 14px }
+  .typing i { width:7px; height:7px; border-radius:50%; background:var(--mid); opacity:.35 }
+  .typing i.on { opacity:1 }
+  .pcard { align-self:stretch; background:var(--paper); color:var(--ink); border-radius:16px; padding:12px; border-bottom-left-radius:5px }
+  .pc-top { display:flex; gap:10px; align-items:center }
+  .pc-top .icw { width:50px; height:50px; border-radius:12px; background:var(--paper2); display:grid; place-items:center; flex:none }
+  .pc-top b { display:block; font-size:14px; line-height:1.25 }
+  .pc-price { font-size:17px; font-weight:800; margin-top:2px; display:inline-block; padding:0 4px; margin-left:-4px; border-radius:6px }
+  .pc-price.flash { background:rgba(232,64,64,.22); color:var(--berry) }
+  .pc-meta { font-size:12px; color:var(--ink2); margin-top:8px }
+  .pc-shop { font-size:12.5px; color:var(--ink); margin-top:6px; font-weight:700 }
+  .pc-ok { font-size:11.5px; color:#2F7A4F; font-weight:700; display:flex; align-items:center; gap:4px; margin-top:2px }
+  .pc-btn { margin-top:10px; background:var(--berry); color:#fff; text-align:center; font-weight:700; font-size:13px;
+            padding:9px 8px; border-radius:10px }
+  .pc-btn.down { transform:scale(.96); filter:brightness(1.25) }
+
+  /* shop window */
+  #shop { width:380px; height:344px; border-radius:14px; background:var(--paper); color:var(--ink); overflow:hidden; z-index:2;
+          box-shadow:0 24px 60px rgba(0,0,0,.45) }
+  .sw-bar { height:32px; background:var(--paper2); display:flex; align-items:center; gap:6px; padding:0 12px }
+  .sw-bar i { width:10px; height:10px; border-radius:50%; background:#CFC5B8 }
+  .addr { margin-left:10px; flex:1; height:20px; border-radius:10px; background:var(--paper); font-size:11.5px; color:var(--ink2);
+          display:flex; align-items:center; padding:0 10px; white-space:nowrap; overflow:hidden }
+  .sw-head { height:54px; display:flex; align-items:center; gap:10px; padding:0 16px; border-bottom:1px solid #E2D9CD; position:relative }
+  .sw-logo { width:30px; height:30px; border-radius:50%; background:var(--berry); color:#fff; font-weight:800; display:grid; place-items:center; font-size:15px }
+  .sw-head b { font-size:17px; letter-spacing:-.01em }
+  .tag { position:absolute; right:12px; top:14px; display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700;
+         color:var(--berry); background:#fff; border:1.5px dashed var(--berry); border-radius:8px; padding:5px 8px; transform-origin:100% 50% }
+  .sw-body { padding:14px 16px }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+  .tile { height:110px; border-radius:12px; background:#fff; border:1px solid #E6DDD1; padding:10px; display:flex; flex-direction:column; gap:6px; position:relative }
+  .tile .icw { width:42px; height:42px; border-radius:10px; background:var(--paper2); display:grid; place-items:center }
+  .tile .nm { font-size:12.5px; font-weight:600; line-height:1.2; color:var(--ink) }
+  .tile .pr { font-size:14px; font-weight:800; margin-top:auto; display:flex; gap:7px; align-items:baseline }
+  .tile .pr s { color:var(--ink2); font-weight:600; font-size:12px }
+  .tile .pr .new { color:var(--berry); background:rgba(232,64,64,.16); padding:0 4px; border-radius:5px }
+  .tile.edit { outline:2.5px solid var(--berry); outline-offset:-1px }
+  .pen { position:absolute; right:8px; bottom:8px; width:24px; height:24px; border-radius:50%; background:var(--berry); display:grid; place-items:center }
+  .page { display:flex; gap:16px; padding:6px 2px }
+  .page .big { width:120px; height:120px; border-radius:14px; background:var(--paper2); display:grid; place-items:center; flex:none }
+  .page h4 { font-size:18px; line-height:1.2 }
+  .page .pp { font-size:22px; font-weight:800; margin:6px 0 4px }
+  .page .meta { font-size:12.5px; color:var(--ink2); line-height:1.5 }
+  .page .cart { margin-top:12px; background:var(--berry); color:#fff; font-weight:700; font-size:14px; text-align:center; padding:10px; border-radius:10px }
+  .page .cart.done { background:#2F7A4F }
+
+  /* ASHRE directory */
+  #dir { width:380px; height:344px; border-radius:16px; background:var(--deep); border:1px solid rgba(232,64,64,.38); z-index:2;
+         box-shadow:0 24px 60px rgba(0,0,0,.45), 0 0 0 4px rgba(232,64,64,.07); overflow:hidden }
+  .dir-head { height:74px; display:flex; align-items:center; gap:12px; padding:0 18px; border-bottom:1px solid var(--line) }
+  .dir-head svg { width:36px; height:36px }
+  .dir-head b { display:block; font-size:21px; font-weight:800; letter-spacing:-.02em } .dir-head b span { color:var(--red) }
+  .dir-head small { display:block; font-size:12.5px; color:var(--mid); margin-top:1px }
+  .rows { padding:12px 14px; display:flex; flex-direction:column; gap:10px }
+  .row { height:76px; border-radius:12px; background:var(--raise); border:1px solid var(--line); display:flex; align-items:center;
+         gap:12px; padding:0 12px; position:relative }
+  .row .store { width:34px; height:34px; flex:none }
+  .row .rt { flex:1; min-width:0 }
+  .row .rt b { display:block; font-size:14.5px; font-weight:700 }
+  .row .rt small { display:block; font-size:11.5px; color:var(--lo); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px }
+  .row .minis { display:flex; gap:5px; margin-top:5px; height:18px }
+  .row .minis span { width:18px; height:18px; border-radius:5px; background:var(--paper); display:grid; place-items:center }
+  .st { font-size:11.5px; font-weight:700; padding:4px 8px; border-radius:999px; white-space:nowrap; display:flex; align-items:center; gap:4px }
+  .st svg { width:12px; height:12px }
+  .st.ok { color:var(--mint); background:rgba(61,214,140,.12) }
+  .st.wait { color:var(--mid); background:rgba(240,235,227,.08) }
+  .st.upd { color:#0F0E0C; background:var(--mint) }
+  .row.new { border-color:rgba(61,214,140,.55); box-shadow:0 0 0 3px rgba(61,214,140,.12) }
+  .row.hl { border-color:var(--red); box-shadow:0 0 0 4px rgba(232,64,64,.18) }
+  .row.pending { opacity:.75 }
+  .row.slot { background:transparent; border:2px dashed rgba(240,235,227,.2); justify-content:center; color:var(--lo); font-weight:600; font-size:14px }
+
+  /* join form */
+  #form { width:360px; border-radius:16px; background:var(--raise); border:1px solid var(--line); padding:20px 20px 22px; z-index:3;
+          box-shadow:0 24px 60px rgba(0,0,0,.45) }
+  .f-title { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; margin-bottom:16px }
+  .f-title svg { width:24px; height:24px }
+  #form label { display:block; font-size:12.5px; color:var(--mid); margin:0 0 6px }
+  .input { height:42px; border-radius:10px; background:var(--deep); border:1.5px solid rgba(232,64,64,.5); padding:0 12px;
+           display:flex; align-items:center; font-size:15px; margin-bottom:14px }
+  .input .caret { width:2px; height:18px; background:var(--red-hi); margin-left:1px }
+  .chips { display:flex; gap:8px; height:30px; margin-bottom:18px }
+  .chips span { font-size:13px; font-weight:600; padding:6px 12px; border-radius:999px; background:rgba(240,235,227,.1); border:1px solid var(--line) }
+  .btn { height:44px; border-radius:11px; background:var(--red); color:#fff; font-weight:800; font-size:15.5px; display:grid; place-items:center }
+  .btn.down { transform:scale(.97); filter:brightness(1.2) }
+
+  /* crowd of webshops */
+  #crowd { width:640px; height:400px; z-index:1 }
+  #crowd .sf { position:absolute; width:54px; height:54px }
+  #crowd .q { position:absolute; width:26px; height:26px; border-radius:50%; background:var(--red); color:#fff; font-weight:800;
+              font-size:16px; display:grid; place-items:center }
+
+  /* listed badge, taps, flyers */
+  #badge { width:360px; z-index:4; display:flex; flex-direction:column; align-items:center; text-align:center; transform-origin:50% 50% }
+  .b-pill { display:flex; align-items:center; gap:10px; background:var(--mint); color:#0F0E0C; font-weight:800; font-size:26px;
+            padding:12px 26px; border-radius:999px; letter-spacing:-.01em; box-shadow:0 18px 50px rgba(0,0,0,.5) }
+  .b-pill svg { width:26px; height:26px }
+  .b-sub { margin-top:12px; font-size:18px; color:var(--fg); font-weight:600 }
+  #taps, #flyers { position:absolute; inset:0; z-index:6; pointer-events:none }
+  .tap { position:absolute; border-radius:50%; border:3px solid rgba(255,255,255,.9); background:rgba(255,255,255,.18) }
+  .fly { position:absolute; width:96px; height:40px; border-radius:10px; background:var(--paper); color:var(--ink); display:flex;
+         align-items:center; gap:6px; padding:0 8px; font-weight:800; font-size:13px; box-shadow:0 10px 26px rgba(0,0,0,.45); opacity:0 }
+
+  /* caption */
+  #caption { position:absolute; left:60px; right:60px; top:592px; height:104px; display:flex; align-items:center; justify-content:center;
+             text-align:center; z-index:5 }
+  #cap { font-size:30px; line-height:1.32; font-weight:600; letter-spacing:-.015em; color:var(--fg); max-width:1100px }
+  #cap em { font-style:normal; color:var(--red-hi) } #cap b { font-weight:800 }
+
+  /* title and closing cards */
+  .overlay { position:absolute; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center;
+             justify-content:center; text-align:center; opacity:0; z-index:10 }
+  .mark { width:104px; height:104px; margin-bottom:30px }
+  .big { font-size:62px; line-height:1.04; letter-spacing:-.045em; font-weight:800; max-width:1040px }
+  .big .dotc { color:var(--red) }
+  .sub { margin-top:22px; font-size:24px; color:var(--mid); max-width:1000px; line-height:1.45 }
+  .tiny { margin-top:34px; font-size:15px; color:var(--lo) }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="top">
+    <div class="brand"><svg viewBox="0 0 32 32"><use href="#mark"/></svg><span>ASH<b>RE</b></span></div>
+    <div id="chapter"></div>
+    <div id="demo">Demo with a fictional shop</div>
+  </div>
+  <svg id="links"></svg>
+  <div id="crowd" class="obj"></div>
+  <div id="phone" class="obj"><div class="screen"><div class="ph-notch"></div>
+    <div class="ph-head"><svg viewBox="0 0 24 24"><use href="#spark"/></svg>AI assistant</div><div class="chat" id="chat"></div></div></div>
+  <div id="shop" class="obj">
+    <div class="sw-bar"><i></i><i></i><i></i><span class="addr" id="addr"></span></div>
+    <div class="sw-head"><span class="sw-logo">K</span><b id="shop-name"></b><span class="tag" id="tag">ASHRE: kuura-knitwear<span id="tagok"></span></span></div>
+    <div class="sw-body" id="shop-body"></div>
+  </div>
+  <div id="dir" class="obj">
+    <div class="dir-head"><svg viewBox="0 0 32 32"><use href="#mark"/></svg><div><b>ASH<span>RE</span></b><small>A directory of real, checked shops</small></div></div>
+    <div class="rows" id="rows"></div>
+  </div>
+  <div id="form" class="obj">
+    <div class="f-title"><svg viewBox="0 0 32 32"><use href="#mark"/></svg>Add your shop to ASHRE</div>
+    <label>Your shop's web address</label><div class="input" id="f-addr"></div>
+    <label>Where do you deliver?</label><div class="chips" id="f-chips"></div>
+    <div class="btn" id="f-btn">Add my shop</div>
+  </div>
+  <div id="badge" class="obj"><div class="b-pill"><svg viewBox="0 0 24 24"><use href="#check"/></svg>Listed and checked</div><div class="b-sub">in seconds</div></div>
+  <div id="flyers"></div>
+  <div id="taps"></div>
+  <div id="caption"><div id="cap"></div></div>
+  <div class="overlay" id="ov-title">
+    <svg class="mark" viewBox="0 0 32 32"><use href="#mark"/></svg>
+    <div class="big">How AI shopping assistants find your shop<span class="dotc">.</span></div>
+    <div class="sub">A short explainer for webshop owners. No technical knowledge needed.</div>
+    <div class="tiny">Demo with a fictional shop, Kuura Knitwear</div>
+  </div>
+  <div class="overlay" id="ov-outro">
+    <svg class="mark" viewBox="0 0 32 32"><use href="#mark"/></svg>
+    <div class="big">Listed in seconds. Found by AI assistants. Sold in your own shop<span class="dotc">.</span></div>
+    <div class="sub">No coding. No new checkout. Your products, prices and customers stay yours.</div>
+    <div class="tiny">ashre.dev · an open specification · The hosted service is not public yet</div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="mark"><path d="M5.5 28 L16 4.5 L26.5 28" fill="none" stroke="#A89D93" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="20.2" r="3.7" fill="#E84040"/></g>
+    <path id="spark" fill="#E84040" d="M12 2 C12.6 7.4 16.6 11.4 22 12 C16.6 12.6 12.6 16.6 12 22 C11.4 16.6 7.4 12.6 2 12 C7.4 11.4 11.4 7.4 12 2 Z"/>
+    <path id="check" d="M5 12.5 L10 17.5 L19.5 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g id="i-beanie" fill="none" stroke="#8A2A2A" stroke-width="2.6" stroke-linejoin="round"><path d="M8 26 C8 15 13.5 9.5 20 9.5 C26.5 9.5 32 15 32 26"/><rect x="6.5" y="25" width="27" height="7.5" rx="2.5"/><circle cx="20" cy="6.5" r="3.2"/></g>
+    <g id="i-socks" fill="none" stroke="#8A2A2A" stroke-width="2.6" stroke-linejoin="round"><path d="M13 4 H25 V21 L31.5 26 C35.5 29 33.5 35.5 28.5 35.5 H19.5 C15 35.5 11.5 33 11 29 C10.6 26 12 23.5 13 21.5 Z"/><path d="M13 9.5 H25"/></g>
+    <g id="i-mittens" fill="none" stroke="#8A2A2A" stroke-width="2.6" stroke-linejoin="round"><path d="M13 35 V19 C13 11 16.5 6 21.5 6 C26.5 6 29.5 10.5 29.5 16.5 V35 Z"/><path d="M13 24 C8 23.5 5.5 18.5 8.5 15.5 C10.5 13.5 13 14.5 13 17.5"/><path d="M13 30 H29.5"/></g>
+    <g id="i-sweater" fill="none" stroke="#8A2A2A" stroke-width="2.6" stroke-linejoin="round"><path d="M14 6 L8 9 L3.5 20 L8.5 22.5 L11 17 V35 H29 V17 L31.5 22.5 L36.5 20 L32 9 L26 6 C25 9 23 10.5 20 10.5 C17 10.5 15 9 14 6 Z"/></g>
+    <g id="i-store"><path d="M5 13 L8.5 5 H31.5 L35 13 Z" fill="#E84040" opacity=".85"/><rect x="7" y="13" width="26" height="21" rx="1.5" fill="none" stroke="#A89D93" stroke-width="2.4"/><rect x="17" y="22" width="6.5" height="12" fill="#A89D93"/><rect x="10" y="17" width="5" height="5" fill="#A89D93" opacity=".6"/><rect x="26" y="17" width="4" height="5" fill="#A89D93" opacity=".6"/></g>
+  </defs>
+</svg>
+
+<script>
+// ---------- timeline -------------------------------------------------------------------------------
+const SCENES = [
+  ["title", 5.5, "", null],
+  ["s1a", 5, "More and more people shop by asking an <em>AI assistant</em>.", 0],
+  ["s1b", 5, "The assistant looks for shops, compares products and suggests what to buy.", 0],
+  ["s2", 6, "But there are countless webshops. How does an assistant find yours, and know it's real?", 0],
+  ["s3", 5.5, "<b>ASHRE</b> is a directory of real, checked shops that AI assistants can look up.", 0],
+  ["s4a", 6.5, "To join, you type your shop's web address and where you deliver. That's all you fill in.", 1],
+  ["s4b", 6, "ASHRE picks up your products, prices and links from your shop. No coding, nothing to rebuild.", 1],
+  ["s4c", 6.5, "To prove the shop is yours, you add one short line to your homepage. ASHRE checks it.", 1],
+  ["s4d", 4.5, "Done. Your shop is <em>listed and checked</em>, in seconds.", 1],
+  ["s5a", 5, "Now a shopper asks their assistant for warm wool socks.", 2],
+  ["s5b", 5.5, "The assistant looks you up in ASHRE and sees your products, prices and stock.", 2],
+  ["s5c", 5.5, "It suggests your socks, with your price and a link to your shop.", 2],
+  ["s5d", 7, "The shopper buys in your own shop, as usual. Your checkout, your customer. <em>ASHRE is not part of the payment.</em>", 2],
+  ["s6a", 5.5, "Change a price, add a product or remove one in your shop…", 3],
+  ["s6b", 6, "…and ASHRE updates your listing, so assistants show what's true.", 3],
+  ["outro", 8, "", null],
+];
+const CHAPTERS = [["", "The new way to shop"], ["1", "Your shop joins"], ["2", "A shopper finds you"], ["3", "Always up to date"]];
+const A = {}, E = {};
+let TOTAL = 0;
+for (const [id, dur] of SCENES) { A[id] = TOTAL; TOTAL += dur; E[id] = TOTAL; }
+
+// ---------- helpers --------------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const ease = (v) => 1 - Math.pow(1 - clamp(v), 3);
+const easeIO = (v) => { v = clamp(v); return v < .5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2; };
+const lerp = (a, b, p) => a + (b - a) * p;
+const win = (t, a, b, f = .4) => Math.min(ease((t - a) / f), ease((b - t) / f));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const icon = (name, size) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 40 40"><use href="#i-${name}"/></svg>`;
+const chk = (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24"><use href="#check"/></svg>`;
+const money = (p) => "€" + p;
+const typed = (text, t, a, b) => Math.round(text.length * clamp((t - a) / (b - a)));
+
+function track(keys) {
+  let prev = { x: 0, y: 0, s: 1, o: 0 };
+  const ks = keys.map(([t, v]) => { prev = { ...prev, ...v }; return [t, prev]; });
+  return (t) => {
+    if (t <= ks[0][0]) return ks[0][1];
+    for (let i = 1; i < ks.length; i++) {
+      if (t < ks[i][0]) {
+        const [t0, a] = ks[i - 1], [t1, b] = ks[i], p = easeIO((t - t0) / (t1 - t0));
+        return { x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), s: lerp(a.s, b.s, p), o: lerp(a.o, b.o, p) };
+      }
+    }
+    return ks[ks.length - 1][1];
+  };
+}
+function place(el, st) {
+  el.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.s})`;
+  el.style.opacity = st.o;
+  el.style.visibility = st.o < 0.005 ? "hidden" : "visible";
+}
+function setHTML(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
+function rect(el) { return el.getBoundingClientRect(); }
+
+// ---------- where everything is --------------------------------------------------------------------
+const OUT = A.outro;
+const TR = {
+  phone: track([[A.s1a, { x: 515, y: 76, o: 0 }], [A.s1a + .7, { o: 1 }], [A.s2, { x: 515 }], [A.s2 + 1, { x: 150 }],
+                [A.s3, { o: 1 }], [A.s3 + .6, { o: 0 }], [A.s5a, { x: 40, y: 76, o: 0 }], [A.s5a + .8, { o: 1 }],
+                [OUT - .2, { o: 1 }], [OUT + .4, { o: 0 }]]),
+  crowd: track([[A.s2 + .3, { x: 500, y: 100, o: 0 }], [A.s2 + 1.2, { o: 1 }], [A.s3, { o: 1 }], [A.s3 + .6, { o: 0 }]]),
+  dir: track([[A.s3 + .2, { x: 450, y: 118, o: 0, s: .94 }], [A.s3 + 1, { o: 1, s: 1 }], [A.s4a, {}], [A.s4a + 1, { x: 850 }],
+              [A.s5a, {}], [A.s5a + 1, { x: 360 }], [OUT - .2, { o: 1 }], [OUT + .4, { o: 0 }]]),
+  shop: track([[A.s4a + .2, { x: 50, y: 118, o: 0 }], [A.s4a + 1, { o: 1 }], [A.s5a, { o: 1 }], [A.s5a + .35, { o: 0 }],
+               [A.s5a + .36, { x: 850 }], [A.s5a + 1.2, { o: 1 }], [OUT - .2, { o: 1 }], [OUT + .4, { o: 0 }]]),
+  form: track([[A.s4a + .5, { x: 460, y: 140, o: 0, s: .96 }], [A.s4a + 1.2, { o: 1, s: 1 }], [A.s4b, { o: 1 }], [A.s4b + .5, { o: 0, s: .96 }]]),
+  badge: track([[A.s4d, { x: 460, y: 238, o: 0, s: .7 }], [A.s4d + .5, { o: 1, s: 1 }], [E.s4d - .35, { o: 1 }], [E.s4d + .1, { o: 0 }]]),
+};
+
+let S = null;          // the recorded story
+const CROWD = [];      // [x, y, questionPhase|null]
+
+function init(story) {
+  S = story;
+  $("shop-name").textContent = S.shop.name;
+  // a crowd of anonymous webshops, laid out on a jittered grid (deterministic)
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  let html = "";
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) {
+    const x = c * 70 + (r % 2) * 30 + rnd() * 14, y = r * 76 + rnd() * 12, op = .25 + rnd() * .5;
+    const q = rnd() < .22 ? rnd() * 6 : null;
+    CROWD.push([x, y, q]);
+    html += `<svg class="sf" style="left:${x}px;top:${y}px;opacity:${op.toFixed(2)}" viewBox="0 0 40 40"><use href="#i-store"/></svg>`;
+  }
+  html += CROWD.map(([x, y, q], i) => q === null ? "" : `<div class="q" id="q${i}" style="left:${x + 34}px;top:${y - 8}px">?</div>`).join("");
+  $("crowd").innerHTML = html;
+  // the four products that fly from the shop into ASHRE
+  $("flyers").innerHTML = S.shop.window.map((p, i) => `<div class="fly" id="fly${i}">${icon(p.icon, 26)}${money(p.price.replace(/\.00$/, ""))}</div>`).join("");
+  return TOTAL;
+}
+
+// ---------- the pieces -----------------------------------------------------------------------------
+function chatHTML(t) {
+  const ask = S.shopper.ask, sug = S.shopper.suggestion, out = [];
+  const me = (s) => `<div class="bub me">${esc(s)}</div>`, ai = (s) => `<div class="bub ai">${s}</div>`;
+  const dots = (k) => `<div class="bub ai typing">${[0, 1, 2].map((i) => `<i class="${i === k ? "on" : ""}"></i>`).join("")}</div>`;
+  const beat = Math.floor(t * 3) % 3;
+  if (t < A.s5a) {
+    const n = typed(ask, t, A.s1a + 1, A.s1a + 3.6);
+    if (n > 0) out.push(me(ask.slice(0, n)));
+    if (t >= A.s1a + 3.9 && t < A.s1b + .4) out.push(dots(beat));
+    if (t >= A.s1b + .4) out.push(ai("I'll look for shops that sell these and deliver to Finland."));
+    if (t >= A.s1b + 2) out.push(ai(`Searching shops${".".repeat(1 + Math.floor(t * 2) % 3)}`));
+  } else {
+    const n = typed(ask, t, A.s5a + .9, A.s5a + 2.6);
+    if (n > 0) out.push(me(ask.slice(0, n)));
+    if (t >= A.s5a + 3 && t < A.s5b + .3) out.push(dots(beat));
+    if (t >= A.s5b + .3) out.push(ai(`Looking in <svg class="mk" viewBox="0 0 32 32"><use href="#mark"/></svg><b>ASHRE</b> for checked shops…`));
+    if (t >= A.s5c + .3) {
+      const updated = t >= A.s6b + 2.9, price = updated ? S.update.after : sug.price;
+      const flash = updated && t < A.s6b + 5 ? " flash" : "";
+      const down = t >= A.s5d + .45 && t < A.s5d + .95 ? " down" : "";
+      out.push(`<div class="pcard"><div class="pc-top"><div class="icw">${icon("socks", 36)}</div><div><b>${esc(sug.name)}</b>
+        <span class="pc-price${flash}">${money(price)}</span></div></div>
+        <div class="pc-meta">In stock · delivers to Finland</div>
+        <div class="pc-shop">${esc(sug.shop)}</div><div class="pc-ok">${chk(12)} Checked by ASHRE</div>
+        <div class="pc-btn${down}" id="buy">Buy on ${esc(sug.shop)} ↗</div></div>`);
+    }
+  }
+  return out.join("");
+}
+
+function shopHTML(t) {
+  const w = S.shop.window, sug = S.shopper.suggestion;
+  const onPage = t >= A.s5d + 1.4 && t < A.s6a;
+  if (onPage) {
+    const done = t >= A.s5d + 4.6;
+    return [`${sug.page}`, `<div class="page"><div class="big">${icon("socks", 86)}</div><div><h4>${esc(sug.name)}</h4>
+      <div class="pp">${money(sug.price)}</div><div class="meta">In stock<br>Delivers to ${esc(S.shop.delivers_to.join(", "))}</div>
+      <div class="cart${done ? " done" : ""}" id="cart">${done ? "Added to cart" : "Add to cart"}</div></div></div>`];
+  }
+  const editing = t >= A.s6a + .8 && t < A.s6b + .5, changed = t >= A.s6a + 2.2;
+  const tiles = w.map((p) => {
+    const isSock = p.icon === "socks";
+    let pr = money(p.price);
+    if (isSock && changed) pr = t < A.s6b + 2 ? `<s>${money(S.update.before)}</s><span class="new">${money(S.update.after)}</span>` : money(S.update.after);
+    const pen = isSock && editing ? `<span class="pen"><svg width="13" height="13" viewBox="0 0 24 24"><path d="M4 20 L5 15 L16 4 L20 8 L9 19 Z" fill="#fff"/></svg></span>` : "";
+    return `<div class="tile${isSock && editing ? " edit" : ""}"><div class="icw">${icon(p.icon, 30)}</div><div class="nm">${esc(p.name)}</div><div class="pr">${pr}</div>${pen}</div>`;
+  }).join("");
+  return [S.shop.address, `<div class="grid">${tiles}</div>`];
+}
+
+function rowsHTML(t) {
+  const rows = S.listing.directory.map((d) => {
+    if (d.new) {
+      if (t < A.s4b + .8) return `<div class="row slot">Your shop could be here</div>`;
+      const minis = S.shop.window.map((p, i) => (t >= A.s4b + 2.1 + i * .38 ? `<span>${icon(p.icon, 14)}</span>` : "")).join("");
+      const checking = t < A.s4c + 3.7, adding = t < A.s4c;
+      const st = adding ? `<span class="st wait">adding…</span>` : checking ? `<span class="st wait">checking…</span>`
+        : (t >= A.s6b + 1.3 && t < A.s6b + 4.2) ? `<span class="st upd">${chk()} updated</span>` : `<span class="st ok">${chk()} checked</span>`;
+      const cls = (adding || checking ? " pending" : "") + (t >= A.s4d && t < A.s5a ? " new" : "")
+        + (t >= A.s5b + 1.2 && t < A.s5d ? " hl" : "") + (t >= A.s6b + .3 && t < A.s6b + 4.2 ? " hl" : "");
+      return `<div class="row${cls}" id="row-new"><svg class="store" viewBox="0 0 40 40"><use href="#i-store"/></svg>
+        <div class="rt"><b>${esc(d.name)}</b><small>${esc(d.sells)}</small><div class="minis">${minis}</div></div>${st}</div>`;
+    }
+    return `<div class="row"><svg class="store" viewBox="0 0 40 40"><use href="#i-store"/></svg>
+      <div class="rt"><b>${esc(d.name)}</b><small>${esc(d.sells)}</small></div><span class="st ok">${chk()} checked</span></div>`;
+  });
+  return rows.join("");
+}
+
+function formHTML(t) {
+  const addr = S.shop.address, n = typed(addr, t, A.s4a + 1.4, A.s4a + 3.2);
+  const caret = t < A.s4a + 3.4 && Math.floor(t * 2.5) % 2 === 0 ? `<span class="caret"></span>` : "";
+  const chips = S.shop.delivers_to.filter((_, i) => t >= A.s4a + 3.5 + i * .4).map((c) => `<span>${esc(c)}</span>`).join("");
+  return [esc(addr.slice(0, n)) + caret, chips, t >= A.s4a + 5.2 && t < A.s4a + 5.7];
+}
+
+// a line between two points with a dot travelling along it during [a, b]
+function link(p, q, t, a, b, cls = "", vis = 1) {
+  if (vis <= 0) return "";
+  let s = `<line class="ln ${cls}" x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" opacity="${vis}" stroke-dashoffset="${-t * 30}"/>`;
+  if (t >= a && t <= b) {
+    const k = easeIO((t - a) / (b - a));
+    s += `<circle class="dot ${cls}" cx="${lerp(p[0], q[0], k)}" cy="${lerp(p[1], q[1], k)}" r="7"/>`;
+  }
+  return s;
+}
+// the same, as a curve that dips to height `low` (to pass under a card)
+function curve(p, q, low, t, a, b, cls = "", vis = 1) {
+  if (vis <= 0) return "";
+  const c1 = [p[0] + 150, low], c2 = [q[0] - 150, low];
+  let s = `<path class="ln ${cls}" d="M${p[0]} ${p[1]} C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${q[0]} ${q[1]}" opacity="${vis}" stroke-dashoffset="${-t * 30}"/>`;
+  if (t >= a && t <= b) {
+    const k = easeIO((t - a) / (b - a)), u = 1 - k;
+    const at = (i) => u * u * u * p[i] + 3 * u * u * k * c1[i] + 3 * u * k * k * c2[i] + k * k * k * q[i];
+    s += `<circle class="dot ${cls}" cx="${at(0)}" cy="${at(1)}" r="7"/>`;
+  }
+  return s;
+}
+const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+const L = (r) => [r.left, r.top + r.height / 2], R = (r) => [r.right, r.top + r.height / 2];
+
+// ---------- one frame ------------------------------------------------------------------------------
+function renderAt(t) {
+  if (!S) return;
+  const sc = SCENES.find(([id]) => t >= A[id] && t < E[id]) || SCENES[SCENES.length - 1];
+  // overlays
+  $("ov-title").style.opacity = Math.min(1, ease((A.s1a - t) / .6));
+  $("ov-outro").style.opacity = ease((t - OUT) / .8);
+  // top bar and caption
+  const ch = sc[3];
+  setHTML($("chapter"), ch === null ? "" : (CHAPTERS[ch][0] ? `<span>${CHAPTERS[ch][0]}</span>` : "") + CHAPTERS[ch][1]);
+  setHTML($("cap"), sc[2]);
+  $("cap").style.opacity = sc[2] ? win(t, A[sc[0]] + .1, E[sc[0]] - .05, .35) : 0;
+  // objects
+  for (const k of Object.keys(TR)) place($(k), TR[k](t));
+  // contents
+  setHTML($("chat"), chatHTML(t));
+  const [addr, body] = shopHTML(t);
+  setHTML($("addr"), esc(addr)); setHTML($("shop-body"), body);
+  const tagIn = ease((t - (A.s4c + .7)) / .45);
+  $("tag").style.opacity = tagIn; $("tag").style.transform = `scale(${.6 + .4 * tagIn})`;
+  setHTML($("tagok"), t >= A.s4c + 3.6 ? `<span style="color:#2F7A4F;display:flex">${chk(14)}</span>` : "");
+  setHTML($("rows"), rowsHTML(t));
+  const [fa, fc, fdown] = formHTML(t);
+  setHTML($("f-addr"), fa); setHTML($("f-chips"), fc); $("f-btn").className = "btn" + (fdown ? " down" : "");
+  // crowd question marks pulse
+  CROWD.forEach(([, , q], i) => {
+    if (q === null) return;
+    const el = $("q" + i), ph = ((t - A.s2) * 1.1 + q) % 3;
+    el.style.opacity = t < A.s2 + .8 ? 0 : clamp(Math.sin(ph / 3 * Math.PI) * 1.4);
+    el.style.transform = `scale(${.7 + .3 * clamp(Math.sin(ph / 3 * Math.PI))})`;
+  });
+  // flying products (part 1)
+  const shopR = rect($("shop")), dirR = rect($("dir")), phoneR = rect($("phone"));
+  const tiles = [...$("shop-body").querySelectorAll(".tile")];
+  S.shop.window.forEach((_, i) => {
+    const el = $("fly" + i), a = A.s4b + .7 + i * .38, k = (t - a) / 1.4;
+    if (k <= 0 || k >= 1 || !tiles[i]) { el.style.opacity = 0; return; }
+    const from = mid(rect(tiles[i])), to = [dirR.left + 84 + i * 23, dirR.top + 74 + 12 + 2 * 86 + 56];
+    const e = easeIO(k), x = lerp(from[0], to[0], e), y = lerp(from[1], to[1], e) - Math.sin(Math.PI * e) * 90;
+    el.style.opacity = Math.min(1, k * 6, (1 - k) * 6);
+    el.style.transform = `translate(${x - 48}px, ${y - 20}px) scale(${1 - .45 * e})`;
+  });
+  // connecting lines
+  let svg = `<defs><linearGradient id="fadeY" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".22" stop-color="#fff"/><stop offset=".78" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="above-caption" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720"><rect x="0" y="58" width="1280" height="520" fill="url(#fadeY)"/></mask></defs>`;
+  if (t >= A.s1b && t < A.s2 + 1) {  // the assistant searching: rings from the phone
+    const c = mid(phoneR), fade = win(t, A.s1b + 1.6, A.s2 + 1, .5);
+    for (let i = 0; i < 3; i++) {
+      const k = ((t - A.s1b) * .5 + i / 3) % 1;
+      svg += `<circle class="ring" cx="${c[0]}" cy="${c[1]}" r="${150 + k * 300}" stroke-width="2" opacity="${(1 - k) * .55 * fade}" mask="url(#above-caption)"/>`;
+    }
+  }
+  const row = $("row-new");
+  if (row && t >= A.s4c + 1.4 && t < A.s4d) {  // ASHRE checks the line on the homepage
+    const tg = rect($("tag")), rr = rect(row);
+    svg += link(L(rr), [tg.right + 4, tg.top + tg.height / 2], t, A.s4c + 2, A.s4c + 3.4, t >= A.s4c + 3.6 ? "ok" : "", win(t, A.s4c + 1.4, A.s4d, .4));
+  }
+  if (row && t >= A.s5b + .2 && t < A.s5d) {  // the assistant looks the shop up in ASHRE
+    const rr = rect(row), vis = win(t, A.s5b + .2, A.s5d, .4);
+    svg += link(R(phoneR), L(rr), t, A.s5b + .5, A.s5b + 1.4, "red", vis);
+    if (t >= A.s5b + 1.7 && t <= A.s5b + 2.7) {
+      const k = easeIO((t - A.s5b - 1.7) / 1), p = L(rr), q = R(phoneR);
+      svg += `<circle class="dot ash" cx="${lerp(p[0], q[0], k)}" cy="${lerp(p[1], q[1], k)}" r="7"/>`;
+    }
+  }
+  const buy = $("buy");
+  if (buy && t >= A.s5d + .5 && t < A.s6a) {  // the shopper follows the link to the shop
+    const b = rect(buy), from = [b.right, b.top + b.height / 2];
+    svg += curve(from, [shopR.left, shopR.top + shopR.height * .72], 560, t, A.s5d + .6, A.s5d + 1.4, "red", win(t, A.s5d + .5, A.s6a, .4));
+  }
+  if (row && t >= A.s6b && t < A.s6b + 4.4) {  // ASHRE follows the change, the assistant sees it
+    const rr = rect(row), vis = win(t, A.s6b, A.s6b + 4.4, .4);
+    svg += link(L(shopR), R(rr), t, A.s6b + .3, A.s6b + 1.3, "ok", vis);
+    if (t >= A.s6b + 1.7) svg += link(L(rr), R(phoneR), t, A.s6b + 1.8, A.s6b + 2.8, "ok", win(t, A.s6b + 1.7, A.s6b + 4.4, .4));
+  }
+  $("links").innerHTML = svg;
+  // taps
+  let taps = "";
+  const tap = (el, a) => {
+    if (!el || t < a || t > a + .7) return;
+    const r = rect(el), c = mid(r), k = (t - a) / .7, d = 26 + k * 34;
+    taps += `<div class="tap" style="left:${c[0] - d / 2}px;top:${c[1] - d / 2}px;width:${d}px;height:${d}px;opacity:${1 - k}"></div>`;
+  };
+  tap($("f-btn"), A.s4a + 5.15); tap(buy, A.s5d + .4); tap($("cart"), A.s5d + 4.1);
+  $("taps").innerHTML = taps;
+}
+
+window.renderAt = renderAt;
+window.startPlayer = async function () {
+  const story = window.STORY || await (await fetch("story.json")).json();
+  window.STORY = story;
+  await document.fonts.ready;
+  const total = init(story);
+  renderAt(0);
+  return total;
+};
+if (!new URLSearchParams(location.search).has("record")) {  // live preview in a normal browser
+  startPlayer().then((total) => {
+    const q = new URLSearchParams(location.search), from = Number(q.get("t") || 0), t0 = performance.now();
+    const tick = () => { renderAt((from + (performance.now() - t0) / 1000) % total); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+}
+</script>
+</body>
+</html>

@@ -25,6 +25,7 @@ from ..protocol.models import (
     PayTo,
     Policies,
     ProductInput,
+    Profile,
     Slug,
     VendorId,
 )
@@ -54,7 +55,12 @@ class VendorConfig(BaseModel):
     mcp_path: str = "/mcp"
     access_price: Money = "0.05"
     access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
-    payment: PaymentTerms
+    profile: Profile = "checkout"
+    """``checkout`` (the full protocol) or ``catalog`` (listing level 1: free catalog tools, no payments)."""
+    payment: PaymentTerms | None = None
+    """Required in the checkout profile; unused in the catalog profile."""
+    operator: str | None = Field(default=None, max_length=120)
+    """Who runs this endpoint for the merchant (``ashre-hosted`` for operator-hosted shops)."""
     policies: Policies = Field(default_factory=Policies)
     shipping: ShippingPolicy = Field(default_factory=ShippingPolicy)
     volume_discounts: list[VolumeTier] = Field(default_factory=list)
@@ -86,9 +92,20 @@ class VendorConfig(BaseModel):
 
     @model_validator(mode="after")
     def _instant_access_method(self) -> "VendorConfig":
+        if self.profile == "catalog":
+            if not self.homepage:
+                raise ValueError("a catalog-profile vendor needs homepage (the merchant's webshop)")
+            return self
+        if self.payment is None:
+            raise ValueError("a checkout-profile vendor needs payment terms")
         if not any(m in INSTANT_METHODS for m in self.payment.methods):
             raise ValueError("payment.methods needs an instant method (card or upi): access fees are paid with one")
         return self
+
+    @property
+    def is_catalog(self) -> bool:
+        """True for a catalog-profile (listing level 1) vendor."""
+        return self.profile == "catalog"
 
     @field_validator("base_url")
     @classmethod

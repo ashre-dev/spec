@@ -120,6 +120,19 @@
       ],
       "default": null,
       "title": "Family"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Url"
     }
   },
   "required": [

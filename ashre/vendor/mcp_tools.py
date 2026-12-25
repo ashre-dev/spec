@@ -7,6 +7,8 @@ known, unexpired token the server answers HTTP 402 with a ``PaymentChallenge``. 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fastapi import Request
 
 from ..mcp.server import CallContext, McpServer
@@ -25,6 +27,8 @@ from ..protocol.tools import (
     SEARCH_PRODUCTS,
     TOOLS,
     ToolSpec,
+    is_gated,
+    tools_for_profile,
 )
 from ..protocol.version import PROTOCOL_VERSION
 from .service import AccessContext, VendorService
@@ -50,14 +54,21 @@ def build_mcp_server(service: VendorService) -> McpServer:
             raise PaymentRequiredError(service.payment_challenge("Access token is unknown or expired"))
         return access
 
-    server = McpServer(
-        name=cfg.vendor_id,
-        version=PROTOCOL_VERSION,
-        instructions=(
+    if cfg.is_catalog:
+        instructions = (
+            f"ASHRE catalog for {cfg.name} (catalog profile). Every tool is free. Prices are indicative: the "
+            f"shopper buys on the merchant's own webshop, at the product's url. Call catalog_info first."
+        )
+    else:
+        instructions = (
             f"ASHRE vendor agent for {cfg.name}. Call catalog_info first (free). Gated tools answer HTTP 402 "
             f"with a payment challenge: pay the access fee, call redeem_access, then send the token as "
             f"'Authorization: Bearer <token>'. Quotes are signed and price-locked until expires_at."
-        ),
+        )
+    server = McpServer(
+        name=cfg.vendor_id,
+        version=PROTOCOL_VERSION,
+        instructions=instructions,
         authorizer=authorizer,
         experimental={"ashre": {"version": PROTOCOL_VERSION, "vendor_id": cfg.vendor_id}},
     )
@@ -107,6 +118,9 @@ def build_mcp_server(service: VendorService) -> McpServer:
         CHECKOUT: checkout,
         ORDER_STATUS: order_status,
     }
-    for name, spec in TOOLS.items():
+    for name in tools_for_profile(cfg.profile):
+        spec = TOOLS[name]
+        if spec.gated and not is_gated(name, cfg.profile):
+            spec = replace(spec, gated=False)  # catalog profile: the catalog tools are free (ASHRE-CAT-002)
         server.add_tool(spec, handlers[name])
     return server

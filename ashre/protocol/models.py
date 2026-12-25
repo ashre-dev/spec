@@ -198,6 +198,12 @@ class Policies(Model):
     returns: str | None = None
 
 
+Profile = Literal["checkout", "catalog"]
+"""``checkout``: the full protocol (paid access, signed quotes, reservations, checkout, orders).
+``catalog``: listing level 1 (v0.3 draft) — five free catalog tools, product links to the merchant's own
+webshop, no payments. See ``spec/ashre-v0.3-catalog-profile.md``."""
+
+
 class CatalogStats(Model):
     version: int = Field(ge=0)
     product_count: int = Field(ge=0)
@@ -219,13 +225,20 @@ class VendorManifest(Model):
     ships_to: list[Country] = Field(min_length=1)
     currency: Currency
     mcp_endpoint: HttpUrl
-    access: AccessTerms
-    payment: PaymentTerms
+    profile: Profile = "checkout"
+    access: AccessTerms | None = None
+    """Required in the checkout profile; absent in the catalog profile (no paid access)."""
+    payment: PaymentTerms | None = None
+    """Required in the checkout profile; absent in the catalog profile (shoppers pay on the webshop)."""
     public_key: Jwk
     policies: Policies = Field(default_factory=Policies)
     catalog: CatalogStats | None = None
     contact_email: str | None = None
     homepage: str | None = None
+    """The merchant's webshop. Required in the catalog profile, where the registry checks that the shop
+    declares this listing (shop-ownership proof, ASHRE-CAT-004)."""
+    operator: str | None = Field(default=None, max_length=120)
+    """Who runs the endpoint for the merchant (e.g. ``ashre-hosted``); informational."""
     verified: bool = False
     """Informational only: set by the registry in its records; ignored on input."""
 
@@ -233,8 +246,17 @@ class VendorManifest(Model):
     def _consistency(self) -> "VendorManifest":
         if not self.public_key.kid.startswith(f"{self.vendor_id}#"):
             raise ValueError("public_key.kid must start with '<vendor_id>#'")
-        if self.access.currency != self.currency:
-            raise ValueError("access.currency must equal the manifest currency")
+        if self.profile == "checkout":
+            if self.access is None or self.payment is None:
+                raise ValueError("a checkout-profile manifest needs access and payment terms")
+            if self.access.currency != self.currency:
+                raise ValueError("access.currency must equal the manifest currency")
+        else:
+            if self.access is not None or self.payment is not None:
+                raise ValueError("a catalog-profile manifest has no access or payment terms")
+            if not self.homepage:
+                raise ValueError("a catalog-profile manifest needs homepage (the merchant's webshop)")
+            _check_http_url(self.homepage)
         return self
 
     @property
@@ -299,6 +321,8 @@ class ProductInput(Params):
     attributes: dict[str, AttributeValue] = Field(default_factory=dict)
     ships_to: list[Country] | None = None
     family: str | None = Field(default=None, max_length=80)
+    url: HttpUrl | None = Field(default=None, max_length=2048)
+    """The product's page on the merchant's own webshop (required in the catalog profile)."""
 
     @field_validator("tags")
     @classmethod
@@ -324,6 +348,7 @@ class Product(Model):
     attributes: dict[str, AttributeValue] = Field(default_factory=dict)
     ships_to: list[str] = Field(default_factory=list)
     family: str | None = None
+    url: str | None = None
     status: ProductStatus = ProductStatus.ACTIVE
     version: int = Field(default=1, ge=1)
     replaced_by: str | None = None
@@ -352,6 +377,7 @@ class ProductSummary(Model):
     tags: list[str] = Field(default_factory=list)
     attributes: dict[str, AttributeValue] = Field(default_factory=dict)
     score: float | None = None
+    url: str | None = None
 
 
 class EventType(StrEnum):
@@ -389,9 +415,12 @@ class CatalogInfo(Model):
     protocol_version: str = PROTOCOL_VERSION
     catalog: CatalogStats
     categories: list[CategoryCount] = Field(default_factory=list)
-    access: AccessTerms
-    payment: PaymentTerms
+    profile: Profile = "checkout"
+    access: AccessTerms | None = None
+    payment: PaymentTerms | None = None
     policies: Policies
+    homepage: str | None = None
+    operator: str | None = None
 
 
 # --------------------------------------------------------------------------- tool params & results

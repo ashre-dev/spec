@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS products (
   attributes_json TEXT NOT NULL DEFAULT '{}',
   ships_to_json TEXT,
   family TEXT,
+  url TEXT,
   status TEXT NOT NULL,
   version INTEGER NOT NULL,
   replaced_by TEXT,
@@ -146,6 +147,7 @@ _MIGRATIONS = (
     ("reservations", "token_hash", "ALTER TABLE reservations ADD COLUMN token_hash TEXT"),
     ("refunds", "attempts", "ALTER TABLE refunds ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"),
     ("refunds", "next_attempt_at", "ALTER TABLE refunds ADD COLUMN next_attempt_at TEXT"),
+    ("products", "url", "ALTER TABLE products ADD COLUMN url TEXT"),
 )
 """Columns added after v0.2 wave 1: ``(table, column, DDL)`` applied to older database files."""
 
@@ -156,7 +158,7 @@ when stale (a crash between claim and refund); ``refunded`` and ``void`` are fin
 
 _PRODUCT_COLUMNS = (
     "sku", "name", "description", "category", "tags_json", "brand", "price", "currency", "stock",
-    "attributes_json", "ships_to_json", "family", "status", "version", "replaced_by", "deprecated_at",
+    "attributes_json", "ships_to_json", "family", "url", "status", "version", "replaced_by", "deprecated_at",
     "sunset_at", "discontinued_at", "lifecycle_note", "created_at", "updated_at",
 )
 _PRODUCT_INSERT = (
@@ -183,6 +185,7 @@ def _product_from_row(r: sqlite3.Row) -> dict[str, Any]:
         "attributes": json.loads(r["attributes_json"]),
         "ships_to": json.loads(r["ships_to_json"]) if r["ships_to_json"] is not None else None,
         "family": r["family"],
+        "url": r["url"],
         "status": r["status"],
         "version": int(r["version"]),
         "replaced_by": r["replaced_by"],
@@ -199,7 +202,7 @@ def _product_params(p: dict[str, Any]) -> tuple[Any, ...]:
     return (
         p["sku"], p["name"], p.get("description") or "", p["category"], _dumps(list(p.get("tags") or [])),
         p.get("brand"), p["price"], p["currency"], int(p.get("stock") or 0), _dumps(dict(p.get("attributes") or {})),
-        _dumps(p["ships_to"]) if p.get("ships_to") is not None else None, p.get("family"), p["status"],
+        _dumps(p["ships_to"]) if p.get("ships_to") is not None else None, p.get("family"), p.get("url"), p["status"],
         int(p["version"]), p.get("replaced_by"), p.get("deprecated_at"), p.get("sunset_at"),
         p.get("discontinued_at"), p.get("lifecycle_note"), p["created_at"], p["updated_at"],
     )

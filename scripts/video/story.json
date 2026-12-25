@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "source": "scripts/video/build_story.py",
+    "note": "Kuura Knitwear is a fictional demo shop. Shop names, products, prices and statuses come from a run of the ASHRE reference platform."
+  },
+  "shop": {
+    "name": "Kuura Knitwear",
+    "address": "kuura-knitwear.example",
+    "delivers_to": [
+      "Finland",
+      "Sweden",
+      "Estonia"
+    ],
+    "window": [
+      {
+        "name": "Kuura merino beanie",
+        "price": "34.00",
+        "icon": "beanie"
+      },
+      {
+        "name": "Hiking merino socks",
+        "price": "24.00",
+        "icon": "socks"
+      },
+      {
+        "name": "Fell mittens",
+        "price": "39.00",
+        "icon": "mittens"
+      },
+      {
+        "name": "Aurora crew-neck sweater",
+        "price": "149.00",
+        "icon": "sweater"
+      }
+    ]
+  },
+  "listing": {
+    "status": "live",
+    "directory": [
+      {
+        "name": "Kestrel Outdoor Co.",
+        "sells": "rain jackets · insulated jackets · fleece",
+        "checked": true,
+        "new": false
+      },
+      {
+        "name": "Voltline Components",
+        "sells": "resistors · potentiometers · capacitors",
+        "checked": true,
+        "new": false
+      },
+      {
+        "name": "Kuura Knitwear",
+        "sells": "hats · socks · sweaters",
+        "checked": true,
+        "new": true
+      }
+    ]
+  },
+  "shopper": {
+    "ask": "Warm merino wool socks for hiking, delivered to Finland, please.",
+    "suggestion": {
+      "name": "Hiking merino socks",
+      "price": "24.00",
+      "in_stock": true,
+      "shop": "Kuura Knitwear",
+      "page": "kuura-knitwear.example/products/hiking-socks"
+    }
+  },
+  "update": {
+    "name": "Hiking merino socks",
+    "before": "24.00",
+    "after": "19.00"
+  }
+}
