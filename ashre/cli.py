@@ -6,6 +6,8 @@
                                                agent-to-agent timeline, asks before it buys (unless --yes)
     ashre reset                                wipe ./var
     ashre conformance <mcp_url> [kit flags]    run the vendor conformance kit (e.g. --pay --psp-url URL)
+    ashre check <shop-url>… [--batch FILE] [--out DIR] [--json]
+                                               how ready is a webshop for AI shopping assistants? (public pages only)
 
 Run it as ``uv run ashre …`` (console script) or ``uv run python -m ashre.cli …``.
 """
@@ -16,7 +18,10 @@ import argparse
 import asyncio
 import importlib
 import inspect
+import json
+import os
 import re
+from pathlib import Path
 import sys
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Sequence
@@ -303,6 +308,62 @@ async def run_onboard(shop_url: str, *, operator: str, ships_to: list[str], feed
             await client.aclose()
 
 
+async def run_check(urls: Sequence[str], *, out_dir: str | None = None, as_json: bool = False, delay: float = 0.5,
+                    out: Callable[[str], None] = print, http: httpx.AsyncClient | None = None,
+                    url_check: Callable[[str], Any] | None = None, concurrency: int = 4,
+                    user_agent: str | None = None) -> list[Any]:
+    """Check shops for agent readiness. One to three shops print a full report each; more print a summary table.
+    ``out_dir`` also gets one JSON and one text report per shop, plus summary.md and summary.csv."""
+    from .readiness import check_shop
+    from .readiness.check import USER_AGENT, _origin
+    from .readiness.report import render_text, summary_csv, summary_markdown
+    from .registry.verify import url_policy
+
+    unique: dict[str, str] = {}
+    for url in urls:
+        try:
+            unique.setdefault(_origin(url), url)
+        except ValueError:
+            unique.setdefault(url, url)
+    if url_check is None:
+        url_check = url_policy(allow_private=os.environ.get("ASHRE_ALLOW_PRIVATE_URLS") == "1")
+    client = http or httpx.AsyncClient()
+    gate = asyncio.Semaphore(concurrency)
+
+    async def one(url: str) -> Any:
+        async with gate:
+            return await check_shop(url, http=client, url_check=url_check, delay=delay, user_agent=user_agent or USER_AGENT)
+
+    try:
+        reports = list(await asyncio.gather(*(one(u) for u in unique.values())))
+    finally:
+        if http is None:
+            await client.aclose()
+    if as_json:
+        data = [r.to_dict() for r in reports]
+        out(json.dumps(data[0] if len(data) == 1 else data, indent=2, ensure_ascii=False))
+    elif len(reports) <= 3:
+        out("\n\n".join(render_text(r) for r in reports))
+    else:
+        out(summary_markdown(reports))
+    if out_dir:
+        folder = Path(out_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        for r in reports:
+            slug = re.sub(r"[^a-z0-9.-]+", "-", (r.origin or r.shop).split("://", 1)[-1].lower()).strip("-") or "shop"
+            (folder / f"{slug}.json").write_text(json.dumps(r.to_dict(), indent=2, ensure_ascii=False) + "\n")
+            (folder / f"{slug}.txt").write_text(render_text(r) + "\n")
+        (folder / "summary.md").write_text(summary_markdown(reports))
+        (folder / "summary.csv").write_text(summary_csv(reports))
+        out(f"Reports written to {folder}/ (one per shop, plus summary.md and summary.csv).")
+    return reports
+
+
+def _batch_urls(path: str) -> list[str]:
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ashre", description="ASHRE — Agent Shopping Registry (v0.2 platform)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -333,6 +394,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_onb.add_argument("--wait", type=float, default=0.0, help="seconds to keep re-checking the ownership proof")
     p_onb.add_argument("--operator", default="http://127.0.0.1:8300")
 
+    p_chk = sub.add_parser("check", help="how ready is a webshop for AI shopping assistants? (reads public pages only)")
+    p_chk.add_argument("urls", nargs="*", help="shop addresses, e.g. shop.example or https://shop.example")
+    p_chk.add_argument("--batch", help="a text file with one shop address per line (# starts a comment)")
+    p_chk.add_argument("--out", help="write a report per shop and a summary here, e.g. var/readiness")
+    p_chk.add_argument("--json", action="store_true", help="print JSON instead of text")
+    p_chk.add_argument("--delay", type=float, default=0.5, help="seconds between requests to the same shop (default 0.5)")
+    p_chk.add_argument("--user-agent", help="how the check introduces itself to shops (default: AgenticRegistry-ReadinessCheck, a neutral name)")
+
     p_conf = sub.add_parser("conformance", help="run the vendor MCP conformance kit")
     p_conf.add_argument("mcp_url")
     p_conf.add_argument("kit_args", nargs=argparse.REMAINDER,
@@ -356,6 +425,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "conformance":
         return run_conformance(args.mcp_url, extra=args.kit_args)
+    if args.command == "check":
+        urls = list(args.urls) + (_batch_urls(args.batch) if args.batch else [])
+        if not urls:
+            print("Give at least one shop address, or --batch FILE.", file=sys.stderr)
+            return 2
+        reports = asyncio.run(run_check(urls, out_dir=args.out, as_json=args.json, delay=args.delay, user_agent=args.user_agent))
+        return 1 if all(r.error for r in reports) else 0
     if args.command == "onboard":
         try:
             result = asyncio.run(run_onboard(args.shop_url, operator=args.operator, ships_to=args.ships_to,
