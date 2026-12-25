@@ -78,8 +78,18 @@ uv run ashre shop "merino socks" --ships-to FI                    # offers + lin
 ```
 
 The design is in `planning/v0.3-onboarding.md`, the protocol additions in `spec/ashre-v0.3-catalog-profile.md`,
-and a 1:49 explainer video recorded from these exact messages in `docs/assets/video/` (rebuild with
+and a plain-language explainer video for webshop owners in `docs/assets/video/` (rebuild with
 `scripts/video/build_video.sh`).
+
+How ready is a webshop for AI shopping assistants? `ashre check` reads public pages only, follows robots.txt and
+makes at most about ten requests per shop. It answers four questions in plain language: can assistants visit the
+shop, can they understand its products, can they read the whole catalog, and does it speak the agent standards
+(a UCP profile, MCP server cards, llms.txt). It's useful to a shop owner with or without ASHRE.
+
+```bash
+uv run ashre check shop.example                             # a report for one shop
+uv run ashre check --batch shops.txt --out var/readiness    # many shops: a report each, plus summary.md and .csv
+```
 
 Run the whole network in one process (tests, notebooks):
 

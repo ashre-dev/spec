@@ -15,8 +15,9 @@ tests green. `docs/` is the public site (auto-deploys to ashre.dev) — do not e
   HTTP 402), `payments` (gateway/wallet/lister contracts, PSP + Stripe rails), `psp` (simulator),
   `registry`, `vendor`, `buyer` (BuyerAgent), `console` (GUI), `conformance` (kit), `seed` (Kestrel
   121 SKUs, Voltline 606 SKUs, refresh plans), `netpolicy` (SSRF policy), `stack` (whole network
-  in one process), `devstack` + `cli` (`ashre up | shop | onboard | conformance | reset`), `onboard` (v0.3
-  draft: catalog importers, hosted operator, Kuura Knitwear demo shop).
+  in one process), `devstack` + `cli` (`ashre up | shop | onboard | check | conformance | reset`), `onboard` (v0.3
+  draft: catalog importers, hosted operator, Kuura Knitwear demo shop), `readiness` (`ashre check`: how ready
+  a webshop is for AI shopping assistants; public pages only, robots.txt honoured).
 - v0.3 draft (branch `feat/onboard-in-seconds`): the catalog profile (listing level 1) in
   `spec/ashre-v0.3-catalog-profile.md`, design in `planning/v0.3-onboarding.md`, tags `v0.3-o1…o5`.
 - Tests: `uv run pytest -q` (≈1315). In-process network: `ashre.stack.InProcessStack`; frozen time:
