@@ -79,7 +79,7 @@ def http(seen):
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         seen.append(url)
-        assert request.headers["user-agent"].startswith("ASHRE-ReadinessCheck/")
+        assert request.headers["user-agent"].startswith("AgenticRegistry-ReadinessCheck/")
         status, ctype, body, *extra = SHOPS.get(url, (404, "text/plain", "not found"))
         return httpx.Response(status, headers={"content-type": ctype, **(extra[0] if extra else {})}, text=body)
 

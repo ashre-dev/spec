@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import html
+import json
 import os
 from dataclasses import dataclass, field
 from typing import Any
@@ -78,6 +79,12 @@ class ShopState:
     platform: str
     products: list[dict[str, Any]] = field(default_factory=default_products)
     declared: set[str] = field(default_factory=set)
+    agent_ready: bool = False
+    mcp_endpoint: str | None = None
+
+    def connect_agents(self, mcp_endpoint: str) -> None:
+        """The merchant advertises its agent endpoint (e.g. the hosted one from onboarding) in UCP and ai-catalog."""
+        self.mcp_endpoint = mcp_endpoint
 
     def declare(self, vendor_id: str) -> None:
         """The merchant adds the ASHRE ownership tag to the homepage."""
@@ -130,14 +137,42 @@ def _feed_items(state: ShopState) -> list[dict[str, str]]:
     return rows
 
 
-def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopify") -> FastAPI:
+UCP_VERSION = "2026-08-25"
+TRAINING_BLOCKED = ("GPTBot", "CCBot")  # a common choice: let assistants in, keep model-training crawlers out
+
+
+def _jsonld(obj: dict[str, Any]) -> str:
+    return '<script type="application/ld+json">' + json.dumps(obj).replace("</", "<\\/") + "</script>"
+
+
+def _product_ld(state: "ShopState", p: dict[str, Any]) -> dict[str, Any]:
+    offers = []
+    for v in p["variants"]:
+        try:
+            price = f"{float(v['price']):.2f}"
+        except ValueError:
+            continue
+        offers.append({"@type": "Offer", "sku": f"kuura-{v['id']}", "price": price, "priceCurrency": CURRENCY,
+                       "availability": "https://schema.org/" + ("InStock" if v["available"] else "OutOfStock"),
+                       "url": state.product_url(p)})
+    return {"@context": "https://schema.org", "@type": "Product", "name": p["title"], "sku": p["handle"],
+            "description": html.unescape(p["body_html"][3:-4]), "image": f"{state.base_url}/img/{p['handle']}.jpg",
+            "brand": {"@type": "Brand", "name": SHOP_NAME}, "category": p["product_type"], "offers": offers}
+
+
+def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopify", *, agent_ready: bool = False) -> FastAPI:
+    """``agent_ready`` adds what a well-prepared shop publishes for AI assistants and agents: robots.txt that lets
+    assistants in, a product sitemap, schema.org JSON-LD, ``/llms.txt``, and, once ``connect_agents`` is called,
+    a UCP profile at ``/.well-known/ucp`` and an MCP server card in ``/.well-known/ai-catalog.json``."""
     if platform not in ("shopify", "woocommerce", "feed"):
         raise ValueError("platform must be shopify, woocommerce or feed")
-    state = ShopState(base_url.rstrip("/"), platform)
+    state = ShopState(base_url.rstrip("/"), platform, agent_ready=agent_ready)
     app = FastAPI(title=SHOP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.shop = state
 
-    def page(title: str, body: str) -> HTMLResponse:
+    def page(title: str, body: str, ld: dict[str, Any] | None = None) -> HTMLResponse:
+        if state.agent_ready and ld is not None:
+            body += _jsonld(ld)
         metas = "".join(f'<meta name="ashre-vendor" content="{html.escape(v)}">' for v in sorted(state.declared))
         return HTMLResponse(
             f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
@@ -152,7 +187,8 @@ def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopi
         items = "".join(
             f'<li><a href="/products/{p["handle"]}">{html.escape(p["title"])}</a> '
             f'<span class="price">€{html.escape(p["variants"][0]["price"])}</span></li>' for p in state.products)
-        return page(SHOP_NAME, f"<h1>{SHOP_NAME}</h1><p>Warm things, knitted in Finland.</p><ul>{items}</ul>")
+        return page(SHOP_NAME, f"<h1>{SHOP_NAME}</h1><p>Warm things, knitted in Finland.</p><ul>{items}</ul>",
+                    {"@context": "https://schema.org", "@type": "Organization", "name": SHOP_NAME, "url": state.base_url})
 
     @app.get("/products/{handle}")
     async def product_page(handle: str) -> HTMLResponse:
@@ -163,7 +199,7 @@ def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopi
                            f"{'' if v['available'] else ' (sold out)'}</li>" for v in p["variants"])
         return page(f"{p['title']} — {SHOP_NAME}",
                     f"<h1>{html.escape(p['title'])}</h1>{p['body_html']}<ul>{variants}</ul>"
-                    f"<p><button>Add to cart</button></p>")
+                    f"<p><button>Add to cart</button></p>", _product_ld(state, p))
 
     if platform == "shopify":
         @app.get("/products.json")
@@ -180,6 +216,47 @@ def create_demo_shop(base_url: str = "http://kuura.test", platform: str = "shopi
         async def woo_products(per_page: int = Query(10, ge=1, le=100), page: int = Query(1, ge=1)) -> list[dict[str, Any]]:
             start = (page - 1) * per_page
             return _woo_items(state)[start:start + per_page]
+
+    if agent_ready:
+        @app.get("/robots.txt")
+        async def robots() -> PlainTextResponse:
+            groups = "".join(f"User-agent: {b}\nDisallow: /\n\n" for b in TRAINING_BLOCKED)
+            return PlainTextResponse(f"{groups}User-agent: *\nDisallow: /admin/\nDisallow: /cart\n\n"
+                                     f"Sitemap: {state.base_url}/sitemap.xml\n")
+
+        @app.get("/sitemap.xml")
+        async def sitemap() -> Response:
+            return Response('<?xml version="1.0"?><sitemapindex><sitemap>'
+                            f"<loc>{state.base_url}/sitemap_products_1.xml</loc></sitemap></sitemapindex>",
+                            media_type="application/xml")
+
+        @app.get("/sitemap_products_1.xml")
+        async def sitemap_products() -> Response:
+            urls = "".join(f"<url><loc>{state.product_url(p)}</loc></url>" for p in state.products)
+            return Response(f'<?xml version="1.0"?><urlset>{urls}</urlset>', media_type="application/xml")
+
+        @app.get("/llms.txt")
+        async def llms_txt() -> PlainTextResponse:
+            lines = [f"# {SHOP_NAME}", "> Merino knitwear knitted in Finland. Prices in EUR, shipping to the Nordics.", "",
+                     "## Products"] + [f"- [{p['title']}]({state.product_url(p)})" for p in state.products]
+            return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+
+        @app.get("/.well-known/ucp")
+        async def ucp() -> dict[str, Any]:
+            if not state.mcp_endpoint:
+                raise HTTPException(404, "not published")
+            return {"ucp": {"version": UCP_VERSION,
+                            "services": {"dev.ucp.shopping": [{"version": UCP_VERSION, "transport": "mcp",
+                                                               "endpoint": state.mcp_endpoint}]},
+                            "capabilities": {"dev.ucp.shopping.catalog": [{"version": UCP_VERSION}]},
+                            "payment_handlers": {}}}
+
+        @app.get("/.well-known/ai-catalog.json")
+        async def ai_catalog() -> dict[str, Any]:
+            if not state.mcp_endpoint:
+                raise HTTPException(404, "not published")
+            return {"entries": [{"type": "application/mcp-server-card+json", "name": SHOP_NAME,
+                                 "url": state.mcp_endpoint}]}
 
     # Dev/demo only: what the merchant does in their shop admin.
     @app.post("/admin/declare/{vendor_id}")

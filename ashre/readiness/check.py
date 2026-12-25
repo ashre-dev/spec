@@ -24,8 +24,8 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-USER_AGENT = "ASHRE-ReadinessCheck/0.1 (+https://ashre.dev)"
-ROBOTS_TOKEN = "ashre-readinesscheck"
+USER_AGENT = "AgenticRegistry-ReadinessCheck/0.1 (agent-readiness check; honours robots.txt)"
+ROBOTS_TOKEN = "agenticregistry-readinesscheck"
 BUDGET = 12
 MAX_BYTES = 2_000_000
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)

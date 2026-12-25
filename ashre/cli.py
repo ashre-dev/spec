@@ -400,7 +400,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("--out", help="write a report per shop and a summary here, e.g. var/readiness")
     p_chk.add_argument("--json", action="store_true", help="print JSON instead of text")
     p_chk.add_argument("--delay", type=float, default=0.5, help="seconds between requests to the same shop (default 0.5)")
-    p_chk.add_argument("--user-agent", help="how the check introduces itself to shops (default: ASHRE-ReadinessCheck with a link to ashre.dev)")
+    p_chk.add_argument("--user-agent", help="how the check introduces itself to shops (default: AgenticRegistry-ReadinessCheck, a neutral name)")
 
     p_conf = sub.add_parser("conformance", help="run the vendor MCP conformance kit")
     p_conf.add_argument("mcp_url")
