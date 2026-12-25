@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build the vendor explainer video (docs/assets/video/ashre-for-merchants.mp4) from real ASHRE messages.
+# Build the plain-language explainer for webshop owners (docs/assets/video/ashre-for-merchants.mp4).
 #
 #   1. scripts/video/build_story.py   runs the reference network (demo shop → operator → registry → agent) and
-#                                     records every message into story.json
+#                                     records the shop, products, prices and statuses the video shows into story.json
 #   2. scripts/video/player.html      animates story.json; renderAt(t) is a pure function of time
 #   3. scripts/video/record.mjs       renders frames through headless Chrome (1920×1080, 30 fps)
 #   4. ffmpeg                         encodes H.264 MP4 + a poster frame (ffmpeg from PATH, else the static
@@ -35,5 +35,5 @@ if [ -z "$FFMPEG" ]; then
 fi
 "$FFMPEG" -y -loglevel error -framerate 30 -i "$WORK/frames/f_%05d.jpg" \
   -vf "scale=out_range=tv,format=yuv420p" -c:v libx264 -preset slow -crf 24 -movflags +faststart "$OUT/ashre-for-merchants.mp4"
-"$FFMPEG" -y -loglevel error -i "$WORK/frames/f_00060.jpg" -vf scale=1280:-2 -q:v 3 "$OUT/ashre-for-merchants-poster.jpg"
+"$FFMPEG" -y -loglevel error -i "$WORK/frames/f_00075.jpg" -vf scale=1280:-2 -q:v 3 "$OUT/ashre-for-merchants-poster.jpg"
 ls -l "$OUT"
